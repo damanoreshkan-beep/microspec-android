@@ -572,6 +572,7 @@ class BluetoothPacketBroadcaster(
             }
         } catch (error: Exception) {
             Log.w(TAG, "BLE ${key.direction} failed to start: ${error.message}")
+            MeshHealth.check(error)
             false
         }
         if (!accepted) rejectStart(key)

@@ -58,8 +58,59 @@ final class MeshLayer {
             svc = new BluetoothMeshService(app);
             svc.setDelegate(DELEGATE);
             svc.startServices();
+            watch(app);
         }
         return new JSONObject().put("peerID", svc.getMyPeerID()).put("nick", AppStateStore.INSTANCE.getNickname().getValue());
+    }
+
+    // A dead Bluetooth stack under a running service leaves it answering nothing while state() still says
+    // running: measured 2026-12-20 on the S22, every GATT notification failed with DeadObjectException and
+    // the other phone saw zero peers until the mesh was restarted by hand. The service is rebuilt when the
+    // adapter comes back on and when the transport reports the dead stack; a restart that is followed by
+    // more dead-stack errors before any peer appears is not repeated past three, and the next adapter ON
+    // starts the count again.
+    private static volatile boolean watching = false;
+    private static volatile boolean restarting = false;
+    private static volatile int deadRestarts = 0;
+
+    private static void watch(Context app) {
+        com.bitchat.android.mesh.MeshHealth.setOnStackLost(() -> { if (deadRestarts < 3) { deadRestarts++; restart("dead stack"); } });
+        if (watching) return;
+        watching = true;
+        android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, android.content.Intent i) {
+                if (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1) == android.bluetooth.BluetoothAdapter.STATE_ON) {
+                    deadRestarts = 0;
+                    restart("adapter on");
+                }
+            }
+        };
+        android.content.IntentFilter f = new android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED);
+        if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED);
+        else app.registerReceiver(r, f);
+    }
+
+    private static void restart(String why) {
+        if (svc == null || restarting) return;
+        restarting = true;
+        Thread t = new Thread(() -> {
+            try {
+                BluetoothMeshService old = svc;
+                if (old == null) return;
+                try { old.stopServices(); } catch (Exception ignore) {}
+                BluetoothMeshService s = new BluetoothMeshService(activity.getApplicationContext());
+                s.setDelegate(DELEGATE);
+                s.startServices();
+                svc = s;
+                ShellBridge.log("mesh restarted: " + why);
+            } catch (Exception e) {
+                ShellBridge.log("mesh restart " + e);
+            } finally {
+                restarting = false;
+            }
+        }, "ms-mesh-restart");
+        t.setDaemon(true);
+        t.start();
     }
 
     static JSONObject stop() throws Exception {
@@ -449,6 +500,7 @@ final class MeshLayer {
             try { post(messages, msgFrame(message)); } catch (Exception ignore) {}
         }
         @Override public void didUpdatePeerList(java.util.List<String> ids) {
+            if (!ids.isEmpty()) deadRestarts = 0;
             try {
                 Map<String, String> nicks = svc != null ? svc.getPeerNicknames() : java.util.Collections.emptyMap();
                 JSONArray arr = new JSONArray();
