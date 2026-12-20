@@ -41,5 +41,6 @@ final class Node {
                 ShellBridge.log("node mesh " + e);
             }
         }
+        if (Scenes.armed(app) && !BeaconService.running) Scenes.sync(app);
     }
 }

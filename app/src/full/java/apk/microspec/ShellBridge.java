@@ -372,7 +372,7 @@ final class ShellBridge {
             if ("alarm.cancel".equals(action)) { reply(id, true, Alarms.cancel(activity, args), null, null); return; }
             if ("alarm.list".equals(action)) { reply(id, true, Alarms.list(activity), null, null); return; }
             if ("system.update".equals(action)) { reply(id, true, Updater.update(activity, args), null, null); return; }
-            if (action.startsWith("assets.")) { reply(id, true, local(activity, action, args), null, null); return; }
+            if (action.startsWith("assets.") || action.startsWith("scene.") || action.startsWith("trigger.")) { reply(id, true, local(activity, action, args), null, null); return; }
             if ("media.show".equals(action)) { reply(id, true, Media.show(activity, args), null, null); return; }
             if ("media.hide".equals(action)) { reply(id, true, Media.hide(activity), null, null); return; }
             if ("bg.start".equals(action)) { reply(id, true, Background.start(activity, args), null, null); return; }
@@ -561,6 +561,13 @@ final class ShellBridge {
             case "assets.has":     return Assets.has(ctx, args);
             case "assets.put":     return Assets.put(ctx, args);
             case "assets.get":     return Assets.get(ctx, args);
+            case "scene.save":     return Scenes.save(ctx, args);
+            case "scene.list":     return Scenes.list(ctx);
+            case "scene.drop":     return Scenes.drop(ctx, args);
+            case "scene.run":      return Scenes.run(ctx, args);
+            case "trigger.set":    return Scenes.setTrigger(ctx, args);
+            case "trigger.list":   return Scenes.listTriggers(ctx);
+            case "trigger.drop":   return Scenes.dropTrigger(ctx, args);
             default: throw new Exception("unsupported");
         }
     }
@@ -611,7 +618,8 @@ final class ShellBridge {
             || action.startsWith("wifi.") || action.equals("cell.info")
             || action.startsWith("ble.") || action.startsWith("usb.") || action.startsWith("rf.")
             || action.startsWith("server.") || action.startsWith("files.") || action.startsWith("lan.")
-            || action.startsWith("share.") || (GodotLayer.PRESENT && action.startsWith("godot."))
+            || action.startsWith("share.") || action.startsWith("scene.") || action.startsWith("trigger.")
+            || (GodotLayer.PRESENT && action.startsWith("godot."))
             || (FlashLayer.PRESENT && action.startsWith("flash."));
     }
 
