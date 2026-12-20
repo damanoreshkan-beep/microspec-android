@@ -142,6 +142,7 @@ final class ShellBridge {
             if (!anyone("mesh.messages")) MeshLayer.messages = null;
             if (!anyone("mesh.receipts")) MeshLayer.receipts = null;
             if (!anyone("share.incoming")) Share.sink = null;
+            if (!anyone("rf.frames")) Ax56.stopFrames();
         }
     }
 
@@ -289,6 +290,16 @@ final class ShellBridge {
             }
             return;
         }
+        if ("rf.frames".equals(action)) {
+            JSONObject a;
+            try { a = new JSONObject(argsJson == null || argsJson.isEmpty() ? "{}" : argsJson); }
+            catch (Exception e) { streams.remove(id); reply(id, false, null, "failed", String.valueOf(e.getMessage())); return; }
+            Ax56.frames(a, new Ax56.FrameSink() {
+                @Override public void frame(JSONObject o) { emit("rf.frames", o); }
+                @Override public void fail(String code, String detail) { emitFail("rf.frames", code, detail); }
+            });
+            return;
+        }
         if ("share.incoming".equals(action)) {
             // The bytes another app shares in. The service that owns the source is MainActivity's intent
             // stream; the bridge only forwards, and Share holds a cold-start share until this registers.
@@ -411,8 +422,6 @@ final class ShellBridge {
                 return;
             }
             if ("rf.attach".equals(action)) {
-                // Asynchronous: the native RTL8852AU bring-up (fwdl + replay + cal) takes seconds, so it runs
-                // on a worker thread and replies from the sink rather than blocking the bridge's UI thread.
                 Ax56.attach(activity, args, new Ax56.Sink() {
                     @Override public void ok(JSONObject o) { reply(id, true, o, null, null); }
                     @Override public void fail(String code, String detail) { reply(id, false, null, code, detail); }

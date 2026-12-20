@@ -33,6 +33,16 @@ android {
         // changes when the shell gains capabilities. A constant 1.0 told the holder nothing.
         versionCode msVersion.msVersionCode.toInteger()
         versionName msVersion.msVersionName
+        externalNativeBuild {
+            cmake { abiFilters 'arm64-v8a' }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/full/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
     }
 
     // Keep the Deno patch targets STORED (uncompressed) so the pure-Deno patcher never re-deflates
@@ -89,7 +99,6 @@ android {
         godot.manifest.srcFile 'src/full/AndroidManifest.xml'
         godot.res.srcDirs += ['src/full/res']
         godot.assets.srcDirs += ['src/full/assets']
-        godot.jniLibs.srcDirs += ['src/full/jniLibs']
         // MainActivity (src/main, every flavour) calls MeshLayer.* — so lite/full/godot all need the no-op
         // twin, and full+godot's shared ShellBridge calls it too. Only `mesh` supplies the real one.
         lite.java.srcDirs += ['src/nomesh/java']
@@ -102,7 +111,6 @@ android {
         mesh.manifest.srcFile 'src/full/AndroidManifest.xml'
         mesh.res.srcDirs += ['src/full/res']
         mesh.assets.srcDirs += ['src/full/assets']
-        mesh.jniLibs.srcDirs += ['src/full/jniLibs']
         // flash = the full bridge + the no-op Godot/Mesh twins + the REAL FlashLayer and the vendored ESP
         // loader (src/flash). Every other flavour gets the no-op FlashLayer from src/noflash.
         lite.java.srcDirs += ['src/noflash/java']
@@ -153,6 +161,12 @@ android {
     // install time, so the patcher's re-zip needs no page alignment of an in-APK uncompressed lib.
     packaging {
         jniLibs { useLegacyPackaging = true }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withFlavor(new kotlin.Pair('power', 'lite'))) { variant ->
+        variant.packaging.jniLibs.excludes.add('**/libax56rf.so')
     }
 }
 

@@ -242,6 +242,7 @@ final class Usb {
 
     static void close() {
         if (conn == null) return;
+        Ax56.stopFrames();
         if (owner != null) {   // release every interface we claimed, not only the data one
             for (int i = 0; i < owner.getInterfaceCount(); i++) {
                 try { conn.releaseInterface(owner.getInterface(i)); } catch (Exception ignored) { }
