@@ -24,6 +24,8 @@ import android.os.SystemClock;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -34,12 +36,15 @@ final class Scenes {
 
     private static final UUID SERVICE_UUID = UUID.fromString("d3b9a8c0-1f2e-4a6b-9c3d-7e5f0a1b2c3d");
     private static final UUID CHAR_UUID = UUID.fromString("d3b9a8c1-1f2e-4a6b-9c3d-7e5f0a1b2c3d");
+    private static final UUID LIST_CHAR_UUID = UUID.fromString("d3b9a8c2-1f2e-4a6b-9c3d-7e5f0a1b2c3d");
+    private static final UUID RUN_CHAR_UUID = UUID.fromString("d3b9a8c3-1f2e-4a6b-9c3d-7e5f0a1b2c3d");
     private static final long DEBOUNCE_MS = 3000;
 
     private static volatile BluetoothGattServer server;
     private static volatile AdvertiseCallback adv;
     private static volatile boolean listening;
     private static volatile Context appCtx;
+    private static volatile byte[] listBytes = new byte[0];
     private static final Map<String, Long> lastRun = new ConcurrentHashMap<>();
 
     private static SharedPreferences scenes(Context c) {
@@ -77,6 +82,7 @@ final class Scenes {
         if (!name.isEmpty()) rec.put("name", name);
         if (!desc.isEmpty()) rec.put("desc", desc);
         if (!scenes(ctx).edit().putString(id, rec.toString()).commit()) throw new Exception("storeFailed");
+        listen(ctx);
         return new JSONObject().put("id", id).put("steps", steps.length()).put("name", name).put("desc", desc);
     }
 
@@ -107,6 +113,7 @@ final class Scenes {
         String id = args.optString("id", "");
         boolean had = scenes(ctx).contains(id);
         if (had) scenes(ctx).edit().remove(id).commit();
+        listen(ctx);
         return new JSONObject().put("dropped", had);
     }
 
@@ -197,7 +204,7 @@ final class Scenes {
         Context app = ctx.getApplicationContext();
         appCtx = app;
         stopScan(app);
-        if (!armed(app)) return;
+        if (!armed(app) && scenes(app).getAll().isEmpty()) return;
         BluetoothAdapter a = adapter(app);
         if (a == null || !a.isEnabled()) return;
         if (Build.VERSION.SDK_INT >= 31 && (!granted(app, "android.permission.BLUETOOTH_CONNECT")
@@ -210,10 +217,25 @@ final class Scenes {
                 public void onCharacteristicWriteRequest(BluetoothDevice device, int requestId,
                         BluetoothGattCharacteristic ch, boolean prep, boolean respond, int offset, byte[] value) {
                     if (CHAR_UUID.equals(ch.getUuid())) fire(app, value);
+                    else if (RUN_CHAR_UUID.equals(ch.getUuid())) runById(app, value);
                     if (respond) {
                         BluetoothGattServer srv = server;
                         if (srv != null) { try { srv.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null); } catch (Exception ignored) { } }
                     }
+                }
+
+                @Override
+                public void onCharacteristicReadRequest(BluetoothDevice device, int requestId,
+                        int offset, BluetoothGattCharacteristic ch) {
+                    BluetoothGattServer srv = server;
+                    if (srv == null) return;
+                    byte[] out = new byte[0];
+                    if (LIST_CHAR_UUID.equals(ch.getUuid())) {
+                        byte[] data = offset == 0 ? (listBytes = sceneListBytes(app)) : listBytes;
+                        int from = Math.min(offset, data.length);
+                        out = Arrays.copyOfRange(data, from, data.length);
+                    }
+                    try { srv.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, out); } catch (Exception ignored) { }
                 }
             });
             if (s == null) return;
@@ -222,6 +244,13 @@ final class Scenes {
                     BluetoothGattCharacteristic.PROPERTY_WRITE | BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
                     BluetoothGattCharacteristic.PERMISSION_WRITE);
             svc.addCharacteristic(ch);
+            BluetoothGattCharacteristic list = new BluetoothGattCharacteristic(LIST_CHAR_UUID,
+                    BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ);
+            svc.addCharacteristic(list);
+            BluetoothGattCharacteristic runCh = new BluetoothGattCharacteristic(RUN_CHAR_UUID,
+                    BluetoothGattCharacteristic.PROPERTY_WRITE | BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+                    BluetoothGattCharacteristic.PERMISSION_WRITE);
+            svc.addCharacteristic(runCh);
             s.addService(svc);
             server = s;
             BluetoothLeAdvertiser av = a.getBluetoothLeAdvertiser();
@@ -281,5 +310,45 @@ final class Scenes {
         } catch (Exception ignored) { }
         try { runScene(app, scene); } catch (Exception e) { ShellBridge.log("beacon " + id + " " + e); }
         Events.push("beacon:" + id);
+    }
+
+    private static void runById(Context app, byte[] value) {
+        if (app == null || value == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < value.length && i < 64; i++) {
+            int c = value[i] & 0xFF;
+            if (c < 0x21 || c > 0x7E) break;
+            sb.append((char) c);
+        }
+        String id = sb.toString();
+        if (!id.matches("[A-Za-z0-9._-]{1,64}")) return;
+        if (!scenes(app).contains(id)) return;
+        long now = SystemClock.elapsedRealtime();
+        Long last = lastRun.get(id);
+        if (last != null && now - last < DEBOUNCE_MS) return;
+        lastRun.put(id, now);
+        try {
+            PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "microspec:beacon").acquire(10_000L);
+        } catch (Exception ignored) { }
+        try { runScene(app, id); } catch (Exception e) { ShellBridge.log("run " + id + " " + e); }
+        Events.push("scene:" + id);
+    }
+
+    private static byte[] sceneListBytes(Context app) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, ?> e : new TreeMap<String, Object>(scenes(app).getAll()).entrySet()) {
+            String id = e.getKey();
+            String name = id;
+            try {
+                String s = String.valueOf(e.getValue()).trim();
+                if (!s.startsWith("[")) {
+                    String nm = new JSONObject(s).optString("name", "");
+                    if (!nm.isEmpty()) name = nm;
+                }
+            } catch (Exception ignored) { }
+            sb.append(id).append('\t').append(name).append('\n');
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 }
