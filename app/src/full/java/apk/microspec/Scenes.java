@@ -57,7 +57,7 @@ final class Scenes {
     }
 
     private static String beaconId(String b) throws Exception {
-        if (!b.matches("[!-~]{1,8}")) throw new Exception("badBeacon");
+        if (!b.matches("[!-~]{1,20}")) throw new Exception("badBeacon");
         return b;
     }
 
@@ -262,7 +262,7 @@ final class Scenes {
     private static void fire(Context app, byte[] value) {
         if (app == null || value == null) return;
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < value.length && i < 8; i++) {
+        for (int i = 0; i < value.length && i < 20; i++) {
             int c = value[i] & 0xFF;
             if (c < 0x21 || c > 0x7E) break;
             sb.append((char) c);
