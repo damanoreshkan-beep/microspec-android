@@ -18,6 +18,7 @@ final class MeshLayer {
     static Ev peers, messages, receipts;
 
     static void attach(MainActivity a, FrameLayout root) { }
+    static void context(android.content.Context c) { }
     static void onStart() { } static void onResume() { } static void onPause() { } static void onStop() { }
     static void onDestroy() { }
     static boolean onBackPressed() { return false; }

@@ -67,6 +67,7 @@ final class LanServer {
         token = mcp ? tokenOf(ctx) : null;
         stopBackground = once && !BackgroundService.running;
         app = ctx.getApplicationContext();
+        if (mcp) { Node.remember(app, "mcp", true); Node.rememberPort(app, port); }
 
         thread = new Thread(() -> {
             while (running()) {
@@ -257,6 +258,7 @@ final class LanServer {
         port = 0;
         if (once) ROUTES.clear();
         if (stopBackground && app != null) Background.stop(app);
+        if (mcp) Node.remember(app, "mcp", false);
         loopback = false;
         once = false;
         stopBackground = false;

@@ -15,6 +15,8 @@ public class BootReceiver extends BroadcastReceiver {
         if (action == null) return;
         if (action.equals(Intent.ACTION_BOOT_COMPLETED) || action.equals("android.intent.action.QUICKBOOT_POWERON")) {
             Alarms.rescheduleAll(ctx);
+            Node.restore(ctx);
         }
+        if (action.equals(Intent.ACTION_MY_PACKAGE_REPLACED)) Node.restore(ctx);
     }
 }

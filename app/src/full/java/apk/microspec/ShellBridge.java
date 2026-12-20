@@ -66,6 +66,7 @@ final class ShellBridge {
         allowedOrigin = origin == null ? "" : origin.trim();
         capabilities = caps == null ? "" : caps;
         w.addJavascriptInterface(new Api(), "__msShell");
+        Node.restore(a);
     }
 
     /** Every ACTION_SEND MainActivity sees, routed here because MainActivity is shared with lite and cannot

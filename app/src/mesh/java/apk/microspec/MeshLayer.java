@@ -43,7 +43,13 @@ final class MeshLayer {
     private static MainActivity activity;
     private static BluetoothMeshService svc;
 
-    static void attach(MainActivity a, FrameLayout root) { activity = a; }
+    static void attach(MainActivity a, FrameLayout root) { activity = a; appCtx = a.getApplicationContext(); }
+
+    private static volatile Context appCtx;
+
+    static void context(Context c) { appCtx = c.getApplicationContext(); }
+
+    private static Context app() { return activity != null ? activity.getApplicationContext() : appCtx; }
     // Proof that the auto-start above worked (2026-09-07, box, emulator-5554 vs stock bitchat 5556):
     //   OUR shell: BluetoothMeshService peer 1a8de71627bc9523 · onServiceAdded f47b5e2d status=0 · Advertising started
     //   stock bitchat: "Updated verified peer: 1a8de71627bc9523" + "Verified announce"
@@ -52,13 +58,14 @@ final class MeshLayer {
     // ---- calls (mesh.*) ----------------------------------------------------------------------------
     static JSONObject start(JSONObject args, String allowedOrigin) throws Exception {
         if (svc == null) {
-            Context app = activity.getApplicationContext();
+            Context app = app();
             String nick = args != null ? args.optString("nick", "") : "";
             if (!nick.isEmpty()) AppStateStore.INSTANCE.setNickname(nick);
             svc = new BluetoothMeshService(app);
             svc.setDelegate(DELEGATE);
             svc.startServices();
             watch(app);
+            Node.remember(app, "mesh", true);
         }
         return new JSONObject().put("peerID", svc.getMyPeerID()).put("nick", AppStateStore.INSTANCE.getNickname().getValue());
     }
@@ -98,7 +105,7 @@ final class MeshLayer {
                 BluetoothMeshService old = svc;
                 if (old == null) return;
                 try { old.stopServices(); } catch (Exception ignore) {}
-                BluetoothMeshService s = new BluetoothMeshService(activity.getApplicationContext());
+                BluetoothMeshService s = new BluetoothMeshService(app());
                 s.setDelegate(DELEGATE);
                 s.startServices();
                 svc = s;
@@ -121,7 +128,7 @@ final class MeshLayer {
     private static volatile boolean held = false;
 
     private static void hold(boolean on) {
-        Context app = activity.getApplicationContext();
+        Context app = app();
         com.bitchat.android.mesh.PowerManager.Companion.getInstance(app).setHeld(on);
         if (on == held) return;
         held = on;
@@ -134,10 +141,17 @@ final class MeshLayer {
     }
 
     static JSONObject stop() throws Exception {
+        Context app = app();
+        halt();
+        Node.remember(app, "mesh", false);
+        Node.remember(app, "bridge", false);
+        return new JSONObject().put("running", false);
+    }
+
+    private static void halt() {
         if (held) hold(false);
         bridgeOn = false;
         if (svc != null) { try { svc.stopServices(); } catch (Exception ignore) {} svc = null; }
-        return new JSONObject().put("running", false);
     }
 
     static JSONObject state() throws Exception {
@@ -194,9 +208,10 @@ final class MeshLayer {
         if (on && s == null) throw new Exception("mesh not started");
         bridgeOn = on;
         hold(on);
+        Node.remember(app(), "bridge", on);
         JSONObject o = new JSONObject().put("on", on);
         if (on) {
-            o.put("token", LanServer.tokenOf(activity.getApplicationContext()))
+            o.put("token", LanServer.tokenOf(app()))
                 .put("peerID", s.getMyPeerID())
                 .put("nick", AppStateStore.INSTANCE.getNickname().getValue());
         }
@@ -461,7 +476,7 @@ final class MeshLayer {
             reply = new JSONObject().put("msbr", 1).put("id", id);
             try {
                 if (!bridgeOn) throw new Exception("the mesh bridge is off on this device");
-                android.content.Context ctx = activity.getApplicationContext();
+                android.content.Context ctx = app();
                 String tok = env.optString("tok", "");
                 if (!MessageDigest.isEqual(tok.getBytes(StandardCharsets.UTF_8), LanServer.tokenOf(ctx).getBytes(StandardCharsets.UTF_8))) throw new Exception("unauthorized");
                 String name = env.optString("name", "");
@@ -503,8 +518,9 @@ final class MeshLayer {
 
     // ---- the delegate: the transport's callbacks → the page's streams -------------------------------
     private static void post(Ev sink, JSONObject frame) {
-        if (sink == null || activity == null) return;
-        activity.runOnUiThread(() -> { try { sink.on(frame); } catch (Exception ignore) {} });
+        MainActivity a = activity;
+        if (sink == null || a == null) return;
+        a.runOnUiThread(() -> { try { sink.on(frame); } catch (Exception ignore) {} });
     }
     private static JSONObject msgFrame(BitchatMessage m) throws Exception {
         return new JSONObject()
@@ -549,7 +565,10 @@ final class MeshLayer {
 
     // lifecycle hooks MainActivity forwards (parity with GodotLayer; the transport needs none of them today)
     static void onStart() { } static void onResume() { } static void onPause() { } static void onStop() { }
-    static void onDestroy() { try { stop(); } catch (Exception ignore) {} }
+    static void onDestroy() {
+        activity = null;
+        if (!bridgeOn) halt();
+    }
     static boolean onBackPressed() { return false; }
     static void onRequestPermissionsResult(int code, String[] p, int[] r) { }
     static void onActivityResult(int code, int resultCode, android.content.Intent data) { }
