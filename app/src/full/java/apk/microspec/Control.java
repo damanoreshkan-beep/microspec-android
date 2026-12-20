@@ -322,14 +322,12 @@ final class Control {
         synchronized (AUDIO_LOCK) {
             stopAudio(app);
             if (!on) return new JSONObject().put("on", false);
-            String data = args.optString("data", "");
-            if (data.isEmpty()) throw new Exception("noAudio");
+            byte[] bytes = Assets.bytes(app, args, "noAudio");
             String stream = args.optString("stream", "media");
             if (!"media".equals(stream) && !"alarm".equals(stream) && !"earpiece".equals(stream)) {
                 throw new Exception("badStream");
             }
             final boolean ear = "earpiece".equals(stream);
-            byte[] bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT);
             java.io.File file = new java.io.File(app.getCacheDir(), "ms-audio");
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) { out.write(bytes); }
             android.media.AudioAttributes.Builder attrs = new android.media.AudioAttributes.Builder();
@@ -406,9 +404,7 @@ final class Control {
         android.graphics.Bitmap decoded = null;
         android.graphics.drawable.Drawable animated = null;
         if (on) {
-            String data = args.optString("data", "");
-            if (data.isEmpty()) throw new Exception("noImage");
-            byte[] bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT);
+            byte[] bytes = Assets.bytes(app, args, "noImage");
             if (Build.VERSION.SDK_INT >= 28) {
                 try {
                     android.graphics.drawable.Drawable d = android.graphics.ImageDecoder.decodeDrawable(

@@ -342,7 +342,7 @@ final class ShellBridge {
     private static void dispatch(String id, String action, String argsJson) {
         if (!allowed(action)) { reply(id, false, null, "unsupported", "capability not granted to this page"); return; }
         try {
-            JSONObject args = argsJson == null || argsJson.isEmpty() ? new JSONObject() : new JSONObject(argsJson);
+            JSONObject args = Assets.resolve(activity, action, argsJson == null || argsJson.isEmpty() ? new JSONObject() : new JSONObject(argsJson));
             if ("system.info".equals(action)) { reply(id, true, systemInfo(), null, null); return; }
             if ("system.logs".equals(action)) { reply(id, true, new JSONObject().put("lines", logs()), null, null); return; }
             if ("system.grant".equals(action)) {
@@ -360,6 +360,7 @@ final class ShellBridge {
             if ("alarm.cancel".equals(action)) { reply(id, true, Alarms.cancel(activity, args), null, null); return; }
             if ("alarm.list".equals(action)) { reply(id, true, Alarms.list(activity), null, null); return; }
             if ("system.update".equals(action)) { reply(id, true, Updater.update(activity, args), null, null); return; }
+            if (action.startsWith("assets.")) { reply(id, true, local(activity, action, args), null, null); return; }
             if ("media.show".equals(action)) { reply(id, true, Media.show(activity, args), null, null); return; }
             if ("media.hide".equals(action)) { reply(id, true, Media.hide(activity), null, null); return; }
             if ("bg.start".equals(action)) { reply(id, true, Background.start(activity, args), null, null); return; }
@@ -538,6 +539,7 @@ final class ShellBridge {
      *  the control capability only — nothing that needs the WebView or a permission dialog, because this
      *  answers a socket, not a page. */
     static JSONObject local(android.content.Context ctx, String action, JSONObject args) throws Exception {
+        args = Assets.resolve(ctx, action, args);
         if (action.startsWith("control.")) return control(ctx, action, args);
         switch (action) {
             case "system.audit":   return Audit.read(ctx);
@@ -546,6 +548,9 @@ final class ShellBridge {
             case "wifi.info":      return Radios.info(ctx);
             case "mesh.state":     return MeshLayer.state();
             case "mesh.call":      return MeshLayer.call(args);
+            case "assets.has":     return Assets.has(ctx, args);
+            case "assets.put":     return Assets.put(ctx, args);
+            case "assets.get":     return Assets.get(ctx, args);
             default: throw new Exception("unsupported");
         }
     }

@@ -76,6 +76,16 @@ curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 With the mesh bridge on two phones, `mesh_call` runs the same tool on the other phone over Bluetooth. Large payloads ride
 bitchat's encrypted file transfer.
 
+Files of any kind live in an asset store on the phone, keyed by their sha256. `assets_has` says which ones are missing,
+`assets_put` sends each of those once, and from then on every action that takes bytes (`data` or `base64`) takes
+`ref` instead. A scene becomes a list of hashes, and replaying it moves only commands, over Wi-Fi or the mesh alike.
+
+```sh
+call assets_has '{"hashes":["9f2c…"]}'                      # {"have":[],"missing":["9f2c…"]}
+call assets_put '{"hash":"9f2c…","data":"<base64>"}'         # once
+call image      '{"ref":"9f2c…","fit":"cover","lock":true}'  # every time after
+```
+
 ## A farm built this way
 
 [Mriia](https://mriia.si/) is about a hundred apps on this stack, each one a spec and a view
