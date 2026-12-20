@@ -184,7 +184,7 @@ final class Scenes {
         };
         List<ScanFilter> filters = new ArrayList<>();
         filters.add(new ScanFilter.Builder()
-                .setManufacturerData(COMPANY, new byte[]{ 'M', 'S' }, new byte[]{ (byte) 0xFF, (byte) 0xFF })
+                .setManufacturerData(COMPANY, new byte[0], new byte[0])
                 .build());
         ScanSettings settings = new ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
