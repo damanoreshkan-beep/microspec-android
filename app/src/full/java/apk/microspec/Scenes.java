@@ -61,20 +61,44 @@ final class Scenes {
         return b;
     }
 
+    private static JSONArray stepsOf(String raw) throws Exception {
+        String s = raw == null ? "" : raw.trim();
+        if (s.startsWith("[")) return new JSONArray(s);
+        return new JSONObject(s).getJSONArray("steps");
+    }
+
     static JSONObject save(Context ctx, JSONObject args) throws Exception {
         String id = sceneId(args);
         JSONArray steps = args.optJSONArray("steps");
         if (steps == null || steps.length() == 0) throw new Exception("noSteps");
-        if (!scenes(ctx).edit().putString(id, steps.toString()).commit()) throw new Exception("storeFailed");
-        return new JSONObject().put("id", id).put("steps", steps.length());
+        JSONObject rec = new JSONObject().put("steps", steps);
+        String name = args.optString("name", "");
+        String desc = args.optString("desc", "");
+        if (!name.isEmpty()) rec.put("name", name);
+        if (!desc.isEmpty()) rec.put("desc", desc);
+        if (!scenes(ctx).edit().putString(id, rec.toString()).commit()) throw new Exception("storeFailed");
+        return new JSONObject().put("id", id).put("steps", steps.length()).put("name", name).put("desc", desc);
     }
 
     static JSONObject list(Context ctx) throws Exception {
         JSONArray out = new JSONArray();
         for (Map.Entry<String, ?> e : new TreeMap<String, Object>(scenes(ctx).getAll()).entrySet()) {
+            String raw = String.valueOf(e.getValue());
             int n = 0;
-            try { n = new JSONArray(String.valueOf(e.getValue())).length(); } catch (Exception ignored) { }
-            out.put(new JSONObject().put("id", e.getKey()).put("steps", n));
+            String name = "";
+            String desc = "";
+            try {
+                String s = raw.trim();
+                if (s.startsWith("[")) {
+                    n = new JSONArray(s).length();
+                } else {
+                    JSONObject o = new JSONObject(s);
+                    n = o.optJSONArray("steps") == null ? 0 : o.getJSONArray("steps").length();
+                    name = o.optString("name", "");
+                    desc = o.optString("desc", "");
+                }
+            } catch (Exception ignored) { }
+            out.put(new JSONObject().put("id", e.getKey()).put("steps", n).put("name", name).put("desc", desc));
         }
         return new JSONObject().put("scenes", out);
     }
@@ -93,7 +117,7 @@ final class Scenes {
     private static JSONObject runScene(Context ctx, String id) throws Exception {
         String raw = scenes(ctx).getString(id, null);
         if (raw == null) throw new Exception("noScene");
-        return Run.start(ctx, new JSONObject().put("steps", new JSONArray(raw)));
+        return Run.start(ctx, new JSONObject().put("steps", stepsOf(raw)));
     }
 
     static JSONObject setTrigger(Context ctx, JSONObject args) throws Exception {
