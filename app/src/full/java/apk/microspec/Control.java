@@ -635,6 +635,41 @@ final class Control {
         return new JSONObject().put("granted", true).put("count", out.length()).put("events", out);
     }
 
+    static JSONObject calendarAdd(Context ctx, JSONObject args) throws Exception {
+        if (ctx.checkSelfPermission(android.Manifest.permission.WRITE_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            throw new Exception("denied");
+        String title = args.optString("title", "");
+        if (title.isEmpty()) throw new Exception("title is required");
+        long start = args.optLong("start", 0L);
+        if (start <= 0) throw new Exception("start is required (epoch milliseconds)");
+        int durationMin = clamp(args.optInt("durationMin", 60), 1, 60 * 24 * 365);
+        long end = start + durationMin * 60000L;
+        long calId = args.has("calendarId") ? args.optLong("calendarId", -1L) : primaryCalendarId(ctx);
+        if (calId < 0) throw new Exception("no writable calendar on this device");
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put(android.provider.CalendarContract.Events.CALENDAR_ID, calId);
+        v.put(android.provider.CalendarContract.Events.TITLE, title);
+        v.put(android.provider.CalendarContract.Events.DTSTART, start);
+        v.put(android.provider.CalendarContract.Events.DTEND, end);
+        v.put(android.provider.CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().getID());
+        android.net.Uri u = ctx.getContentResolver().insert(android.provider.CalendarContract.Events.CONTENT_URI, v);
+        if (u == null || u.getLastPathSegment() == null) throw new Exception("the calendar provider refused the event");
+        long eventId = Long.parseLong(u.getLastPathSegment());
+        return new JSONObject().put("eventId", eventId).put("calendarId", calId).put("begin", start).put("end", end);
+    }
+
+    private static long primaryCalendarId(Context ctx) {
+        android.database.Cursor c = ctx.getContentResolver().query(
+                android.provider.CalendarContract.Calendars.CONTENT_URI,
+                new String[]{ android.provider.CalendarContract.Calendars._ID },
+                android.provider.CalendarContract.Calendars.VISIBLE + "=1",
+                null,
+                android.provider.CalendarContract.Calendars.IS_PRIMARY + " DESC, " + android.provider.CalendarContract.Calendars._ID + " ASC");
+        try { if (c != null && c.moveToNext()) return c.getLong(0); }
+        finally { if (c != null) c.close(); }
+        return -1L;
+    }
+
     static JSONObject call(Context ctx, JSONObject args) throws Exception {
         android.net.Uri uri = android.net.Uri.parse("tel:" + android.net.Uri.encode(args.getString("number")));
         boolean direct = ctx.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED;

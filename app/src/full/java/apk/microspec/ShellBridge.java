@@ -429,6 +429,21 @@ final class ShellBridge {
                 return;
             }
             if ("rf.detach".equals(action)) { reply(id, true, Ax56.detach(), null, null); return; }
+            if ("rf.tx".equals(action)) {
+                new Thread(() -> {
+                    try { reply(id, true, Ax56.tx(args), null, null); }
+                    catch (Exception e) { String m = String.valueOf(e.getMessage()); boolean un = "unavailable".equals(m); reply(id, false, null, un ? "unavailable" : "failed", un ? null : m); }
+                }, "ax56-tx").start();
+                return;
+            }
+            if ("rf.deauth".equals(action)) {
+                new Thread(() -> {
+                    try { reply(id, true, Ax56.deauth(args), null, null); }
+                    catch (Exception e) { String m = String.valueOf(e.getMessage()); boolean un = "unavailable".equals(m); reply(id, false, null, un ? "unavailable" : "failed", un ? null : m); }
+                }, "ax56-deauth").start();
+                return;
+            }
+            if (action.startsWith("wmesh.")) { reply(id, false, null, "unavailable", "Wi-Fi mesh over 802.11 is not implemented in bridge 51"); return; }
             if ("files.grant".equals(action)) {
                 if (!(activity instanceof MainActivity)) { reply(id, false, null, "unavailable", "no host activity"); return; }
                 ((MainActivity) activity).pickTree((tree) -> {
@@ -456,6 +471,7 @@ final class ShellBridge {
                 }, "ms-routes").start();
                 return;
             }
+            if ("calendar.add".equals(action)) { reply(id, true, Control.calendarAdd(activity, args), null, null); return; }
             if (action.startsWith("control.")) { reply(id, true, control(activity, action, args), null, null); return; }
             if ("share.target".equals(action)) { reply(id, true, Share.setTargets(activity, args), null, null); return; }
             if ("share.send".equals(action)) { reply(id, true, Share.send(activity, args), null, null); return; }
@@ -551,6 +567,7 @@ final class ShellBridge {
     static JSONObject local(android.content.Context ctx, String action, JSONObject args) throws Exception {
         args = Assets.resolve(ctx, action, args);
         if (action.startsWith("control.")) return control(ctx, action, args);
+        if ("calendar.add".equals(action)) return Control.calendarAdd(ctx, args);
         switch (action) {
             case "system.audit":   return Audit.read(ctx);
             case "system.info":    return systemInfo();
@@ -617,6 +634,7 @@ final class ShellBridge {
             || action.startsWith("bg.") || action.equals("location.watch")
             || action.startsWith("wifi.") || action.equals("cell.info")
             || action.startsWith("ble.") || action.startsWith("usb.") || action.startsWith("rf.")
+            || action.startsWith("wmesh.") || action.equals("calendar.add")
             || action.startsWith("server.") || action.startsWith("files.") || action.startsWith("lan.")
             || action.startsWith("share.") || action.startsWith("scene.") || action.startsWith("trigger.")
             || (GodotLayer.PRESENT && action.startsWith("godot."))

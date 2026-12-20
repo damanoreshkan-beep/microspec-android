@@ -64,6 +64,22 @@ const capsBody = JSON.stringify({
   flavours: Object.fromEntries(FLAVOURS.map((f) => [f, caps.filter((c) => carried(c, f)).join(",")])),
 }, null, 2) + "\n";
 
+const MCP_OUT = new URL("../app/src/main/java/apk/microspec/McpTools.java", import.meta.url);
+const MCP_CAPS = new Set(["control", "audit"]);
+const MCP_EXTRA = new Set(["system.info", "system.battery", "wifi.info", "mesh.state", "mesh.call"]);
+const mcpName = (id) => id.startsWith("control.") ? id.slice("control.".length) : id.replaceAll(".", "_");
+const mcpActions = catalogue.actions
+  .filter((a) => a.kind === "call" && (MCP_CAPS.has(a.capability) || MCP_EXTRA.has(a.id)))
+  .slice().sort(byId);
+const mcpBody = `package apk.microspec;
+
+final class McpTools {
+    static final String[][] TOOLS = {
+${mcpActions.map((a) => `        { ${JSON.stringify(mcpName(a.id))}, ${JSON.stringify(a.id)}, ${JSON.stringify(a.summary)}, ${JSON.stringify(JSON.stringify(a.args))} },`).join("\n")}
+    };
+}
+`;
+
 const read = (u) => Deno.readTextFile(u).catch(() => null);
 const literal = (await read(BRIDGE_SRC))?.match(/^\s*static final int BRIDGE_VERSION\s*=\s*(\d+)\s*;/m);
 
@@ -72,14 +88,15 @@ if (Deno.args.includes("--check")) {
     console.error(`✗ ShellBridge.java hard-codes BRIDGE_VERSION = ${literal[1]}; it must read Catalogue.BRIDGE_VERSION.`);
     Deno.exit(1);
   }
-  if ((await read(OUT)) !== body || (await read(VER_OUT)) !== verBody || (await read(CAPS_OUT)) !== capsBody) {
+  if ((await read(OUT)) !== body || (await read(VER_OUT)) !== verBody || (await read(CAPS_OUT)) !== capsBody || (await read(MCP_OUT)) !== mcpBody) {
     console.error("✗ generated files are stale: run `deno run -A tools/java-gen.mjs`");
     Deno.exit(1);
   }
-  console.log(`✓ Catalogue.java matches the catalogue (${ids.length} actions, bridge ${catalogue.bridgeVersion})`);
+  console.log(`✓ Catalogue.java matches the catalogue (${ids.length} actions, bridge ${catalogue.bridgeVersion}, ${mcpActions.length} MCP tools)`);
 } else {
   await Deno.writeTextFile(OUT, body);
   await Deno.writeTextFile(VER_OUT, verBody);
   await Deno.writeTextFile(CAPS_OUT, capsBody);
-  console.log(`java: ${ids.length} action(s), bridge ${catalogue.bridgeVersion}`);
+  await Deno.writeTextFile(MCP_OUT, mcpBody);
+  console.log(`java: ${ids.length} action(s), bridge ${catalogue.bridgeVersion}, ${mcpActions.length} MCP tool(s)`);
 }

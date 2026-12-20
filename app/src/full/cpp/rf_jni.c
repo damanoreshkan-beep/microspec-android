@@ -5,9 +5,10 @@
 #include <android/log.h>
 
 #define A(...) __android_log_print(ANDROID_LOG_INFO, "ax56rf", __VA_ARGS__)
-#define REC 21
+#define REC 56
 
 static int g_tuned = -1;
+static int g_tx_cal_ch = -1;
 static struct timespec g_t0;
 static int g_sig = 0, g_have_sig = 0;
 static int parse_units(const uint8_t*rb, int tr, uint8_t*o, int cap);
@@ -39,7 +40,7 @@ Java_apk_microspec_Ax56_nativeAttach(JNIEnv*env, jclass cls, jint fd, jint chann
   LOG = logp ? fopen(logp,"w") : NULL; if(!LOG) LOG=stderr;
   g_txfd  = fd;
   g_fwpath = strdup(fw);
-  g_tuned = -1; g_have_sig = 0;
+  g_tuned = -1; g_tx_cal_ch = -1; g_have_sig = 0;
   A("nativeAttach fd=%d ch=%d fw=%s blob=%s start=%ld", fd, channel, fw, blobp, (long)startByte);
 
   int ret = 0;
@@ -124,18 +125,62 @@ static int parse_units(const uint8_t*rb, int tr, uint8_t*o, int cap){
       }
     } else if(rt==0 && pktsize>=24 && foff+pktsize<=tr && n<cap){
       uint8_t*r=o+n*REC;
-      uint8_t fc0=rb[foff];
+      uint8_t fc0=rb[foff], fc1=rb[foff+1];
+      int typ=(fc0>>2)&3, sub=(fc0>>4)&0xf, toDS=fc1&1, fromDS=(fc1>>1)&1;
       r[0]=(uint8_t)(g_have_sig ? g_sig : 127);
-      r[1]=(uint8_t)((fc0>>2)&3);
-      r[2]=(uint8_t)((fc0>>4)&0xf);
+      r[1]=(uint8_t)typ;
+      r[2]=(uint8_t)sub;
       memcpy(r+3, rb+foff+4, 6);
       memcpy(r+9, rb+foff+10, 6);
       memcpy(r+15, rb+foff+16, 6);
+      int kind=0, bsel=2;
+      if(typ==0){ bsel=2; kind=(sub==8||sub==5)?1:0; }
+      else if(typ==2){ if(toDS&&!fromDS){bsel=0;kind=0;} else if(!toDS&&fromDS){bsel=1;kind=1;} else {bsel=2;kind=0;} }
+      else { bsel=0; kind=0; }
+      r[21]=(uint8_t)kind;
+      r[22]=(uint8_t)bsel;
+      int sl=0;
+      if(typ==0 && (sub==8||sub==5||sub==4)){
+        int p=foff+((sub==4)?24:36), end=foff+pktsize;
+        while(p+2<=end){ int tag=rb[p], ln=rb[p+1];
+          if(p+2+ln>end) break;
+          if(tag==0){ sl=ln>32?32:ln; for(int i=0;i<sl;i++){ uint8_t ch=rb[p+2+i]; r[24+i]=(ch>=0x20&&ch<0x7f)?ch:(uint8_t)'?'; } break; }
+          p+=2+ln; }
+      }
+      r[23]=(uint8_t)sl;
       n++;
     }
     int unit=rxdlen+drvsize*8+shift+pktsize; unit=(unit+7)&~7; off+=unit;
   }
   return n;
+}
+
+JNIEXPORT jint JNICALL
+Java_apk_microspec_Ax56_nativeTx(JNIEnv*env, jclass cls, jbyteArray jframe, jint reps, jint channel){
+  (void)cls;
+  if(!dev) return -1;
+  if(channel>0 && channel!=g_tuned) tune(channel);
+  jsize fl=(*env)->GetArrayLength(env,jframe);
+  if(fl<10 || fl>256) return -3;
+  jbyte*fb=(*env)->GetByteArrayElements(env,jframe,NULL);
+  if(!fb) return -1;
+  if(g_tx_cal_ch!=g_tuned){
+    initcal(); iqk_chain(0); iqk_chain(1); tssi_live(); dpk_live_run();
+    g_tx_cal_ch=g_tuned;
+    A("nativeTx calibrated ch=%d", g_tuned);
+  }
+  uint8_t pkt[320]; memcpy(pkt,TXD48,48);
+  memcpy(pkt+48, fb, fl);
+  (*env)->ReleaseByteArrayElements(env,jframe,fb,JNI_ABORT);
+  pkt[8]=(uint8_t)(fl&0xff); pkt[9]=(uint8_t)((fl>>8)&0xff);
+  int plen=48+(int)fl;
+  if(reps<1) reps=1; if(reps>256) reps=256;
+  int txok=0;
+  for(int k=0;k<reps;k++){ int tr=0; int rc=libusb_bulk_transfer(dev,0x05,pkt,plen,&tr,100);
+    if(rc==LIBUSB_ERROR_NO_DEVICE) return txok>0?txok:-2;
+    if(rc==0) txok++; else libusb_clear_halt(dev,0x05); }
+  A("nativeTx fl=%d reps=%d txok=%d ch=%d", (int)fl, reps, txok, g_tuned);
+  return txok;
 }
 
 JNIEXPORT void JNICALL
@@ -145,5 +190,6 @@ Java_apk_microspec_Ax56_nativeDetach(JNIEnv*env, jclass cls){
   libusb_exit(NULL);
   g_txfd = -1;
   g_tuned = -1;
+  g_tx_cal_ch = -1;
   A("nativeDetach");
 }
