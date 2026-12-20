@@ -1,36 +1,43 @@
 package apk.microspec;
 
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattServer;
+import android.bluetooth.BluetoothGattServerCallback;
+import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
-import android.bluetooth.le.BluetoothLeScanner;
-import android.bluetooth.le.ScanCallback;
-import android.bluetooth.le.ScanRecord;
-import android.bluetooth.le.ScanResult;
-import android.bluetooth.le.ScanSettings;
+import android.bluetooth.le.AdvertiseCallback;
+import android.bluetooth.le.AdvertiseData;
+import android.bluetooth.le.AdvertiseSettings;
+import android.bluetooth.le.BluetoothLeAdvertiser;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.ParcelUuid;
 import android.os.PowerManager;
 import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class Scenes {
     private Scenes() {}
 
-    static final int COMPANY = 0xFFFF;
+    private static final UUID SERVICE_UUID = UUID.fromString("d3b9a8c0-1f2e-4a6b-9c3d-7e5f0a1b2c3d");
+    private static final UUID CHAR_UUID = UUID.fromString("d3b9a8c1-1f2e-4a6b-9c3d-7e5f0a1b2c3d");
     private static final long DEBOUNCE_MS = 3000;
 
-    private static volatile ScanCallback callback;
+    private static volatile BluetoothGattServer server;
+    private static volatile AdvertiseCallback adv;
     private static volatile boolean listening;
     private static volatile Context appCtx;
     private static final Map<String, Long> lastRun = new ConcurrentHashMap<>();
@@ -155,10 +162,10 @@ final class Scenes {
         JSONArray m = new JSONArray();
         BluetoothAdapter a = adapter(ctx);
         if (a == null || !a.isEnabled()) m.put("bluetoothOff");
-        if (!Peripherals.locationOn(ctx)) m.put("locationOff");
-        if (Build.VERSION.SDK_INT >= 31 && !granted(ctx, "android.permission.BLUETOOTH_SCAN")) m.put("BLUETOOTH_SCAN");
-        if (!granted(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION)) m.put("ACCESS_FINE_LOCATION");
-        if (Build.VERSION.SDK_INT >= 29 && !granted(ctx, "android.permission.ACCESS_BACKGROUND_LOCATION")) m.put("ACCESS_BACKGROUND_LOCATION");
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (!granted(ctx, "android.permission.BLUETOOTH_CONNECT")) m.put("BLUETOOTH_CONNECT");
+            if (!granted(ctx, "android.permission.BLUETOOTH_ADVERTISE")) m.put("BLUETOOTH_ADVERTISE");
+        }
         return m;
     }
 
@@ -167,56 +174,77 @@ final class Scenes {
         appCtx = app;
         stopScan(app);
         if (!armed(app)) return;
-        if (Build.VERSION.SDK_INT >= 31 && !granted(app, "android.permission.BLUETOOTH_SCAN")) return;
         BluetoothAdapter a = adapter(app);
         if (a == null || !a.isEnabled()) return;
-        BluetoothLeScanner scanner = a.getBluetoothLeScanner();
-        if (scanner == null) return;
-        ScanCallback cb = new ScanCallback() {
-            @Override public void onScanResult(int type, ScanResult r) { heard(r); }
-            @Override public void onBatchScanResults(List<ScanResult> rs) { for (ScanResult r : rs) heard(r); }
-            @Override public void onScanFailed(int code) {
-                ShellBridge.log("beacon scan failed " + code);
-                if (callback == this) listening = false;
-            }
-        };
-        ScanSettings settings = new ScanSettings.Builder()
-                .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
-                .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
-                .build();
+        if (Build.VERSION.SDK_INT >= 31 && (!granted(app, "android.permission.BLUETOOTH_CONNECT")
+                || !granted(app, "android.permission.BLUETOOTH_ADVERTISE"))) return;
+        BluetoothManager bm = (BluetoothManager) app.getSystemService(Context.BLUETOOTH_SERVICE);
+        if (bm == null) return;
         try {
-            scanner.startScan(null, settings, cb);
-            callback = cb;
+            BluetoothGattServer s = bm.openGattServer(app, new BluetoothGattServerCallback() {
+                @Override
+                public void onCharacteristicWriteRequest(BluetoothDevice device, int requestId,
+                        BluetoothGattCharacteristic ch, boolean prep, boolean respond, int offset, byte[] value) {
+                    if (CHAR_UUID.equals(ch.getUuid())) fire(app, value);
+                    if (respond) {
+                        BluetoothGattServer srv = server;
+                        if (srv != null) { try { srv.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, null); } catch (Exception ignored) { } }
+                    }
+                }
+            });
+            if (s == null) return;
+            BluetoothGattService svc = new BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY);
+            BluetoothGattCharacteristic ch = new BluetoothGattCharacteristic(CHAR_UUID,
+                    BluetoothGattCharacteristic.PROPERTY_WRITE | BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+                    BluetoothGattCharacteristic.PERMISSION_WRITE);
+            svc.addCharacteristic(ch);
+            s.addService(svc);
+            server = s;
+            BluetoothLeAdvertiser av = a.getBluetoothLeAdvertiser();
+            if (av != null) {
+                AdvertiseSettings set = new AdvertiseSettings.Builder()
+                        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
+                        .setConnectable(true)
+                        .setTimeout(0)
+                        .build();
+                AdvertiseData data = new AdvertiseData.Builder()
+                        .addServiceUuid(new ParcelUuid(SERVICE_UUID))
+                        .build();
+                AdvertiseCallback ac = new AdvertiseCallback() {
+                    @Override public void onStartFailure(int code) { ShellBridge.log("trigger adv fail " + code); }
+                };
+                av.startAdvertising(set, data, ac);
+                adv = ac;
+            }
             listening = true;
         } catch (Exception e) {
-            ShellBridge.log("beacon scan " + e);
+            ShellBridge.log("trigger server " + e);
         }
     }
 
     static synchronized void stopScan(Context ctx) {
-        ScanCallback cb = callback;
-        callback = null;
         listening = false;
-        if (cb == null) return;
-        try {
-            BluetoothAdapter a = adapter(ctx.getApplicationContext());
-            if (a != null && a.getBluetoothLeScanner() != null) a.getBluetoothLeScanner().stopScan(cb);
-        } catch (Exception ignored) { }
+        BluetoothAdapter a = adapter(ctx.getApplicationContext());
+        AdvertiseCallback ac = adv;
+        adv = null;
+        if (ac != null && a != null && a.getBluetoothLeAdvertiser() != null) {
+            try { a.getBluetoothLeAdvertiser().stopAdvertising(ac); } catch (Exception ignored) { }
+        }
+        BluetoothGattServer s = server;
+        server = null;
+        if (s != null) { try { s.close(); } catch (Exception ignored) { } }
     }
 
-    static String parse(ScanRecord rec) {
-        if (rec == null) return null;
-        byte[] d = rec.getManufacturerSpecificData(COMPANY);
-        if (d == null || d.length < 3 || d.length > 10 || d[0] != 'M' || d[1] != 'S') return null;
-        for (int i = 2; i < d.length; i++) if (d[i] < 0x21 || d[i] > 0x7E) return null;
-        return new String(d, 2, d.length - 2, StandardCharsets.US_ASCII);
-    }
-
-    private static void heard(ScanResult r) {
-        Context app = appCtx;
-        if (r == null || app == null) return;
-        String id = parse(r.getScanRecord());
-        if (id == null) return;
+    private static void fire(Context app, byte[] value) {
+        if (app == null || value == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < value.length && i < 8; i++) {
+            int c = value[i] & 0xFF;
+            if (c < 0x21 || c > 0x7E) break;
+            sb.append((char) c);
+        }
+        String id = sb.toString();
+        if (id.isEmpty()) return;
         String scene = triggers(app).getString(id, null);
         if (scene == null) return;
         long now = SystemClock.elapsedRealtime();

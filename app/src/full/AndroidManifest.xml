@@ -128,7 +128,7 @@
              No foregroundServiceType — that requirement starts at targetSdk 34 and we are deliberately 29. -->
         <service android:name="apk.microspec.BackgroundService" android:exported="false" />
         <service android:name="apk.microspec.BeaconService" android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- The MediaSession a WebView cannot have (api.MediaSession is webview_android:false for every
              member, crbug 40611412). Separate from BackgroundService on purpose: this one carries a
