@@ -260,13 +260,16 @@ final class Control {
         final int n = on && list != null ? list.length() : 0;
         final String[] keys = new String[n];
         final float[][] rects = new float[n][];
+        final JSONArray[] runs = new JSONArray[n];
         for (int i = 0; i < n; i++) {
             JSONObject z = list.getJSONObject(i);
             keys[i] = z.getString("key");
+            runs[i] = z.optJSONArray("run");
             float x = (float) z.getDouble("x"), y = (float) z.getDouble("y");
             rects[i] = new float[]{ x, y, x + (float) z.getDouble("w"), y + (float) z.getDouble("h") };
         }
         final Context app = ctx.getApplicationContext();
+        zoneRuns = on ? runs : null;
         MAIN.post(() -> {
             WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
             try {
@@ -288,7 +291,7 @@ final class Control {
                         float fx = ev.getRawX() / w, fy = ev.getRawY() / h;
                         for (int i = 0; i < keys.length; i++) {
                             float[] r = rects[i];
-                            if (fx >= r[0] && fx < r[2] && fy >= r[1] && fy < r[3]) { Events.push(keys[i]); break; }
+                            if (fx >= r[0] && fx < r[2] && fy >= r[1] && fy < r[3]) { zoneHit(app, i, keys[i]); break; }
                         }
                     }
                     return true;
@@ -310,6 +313,24 @@ final class Control {
             } catch (Exception ignored) { }
         });
         return new JSONObject().put("on", on).put("zones", n).put("lock", lock);
+    }
+
+    private static volatile JSONArray[] zoneRuns;
+
+    /** A touch in zone i: its own run steps start on the device at once, then its key reaches control.events. */
+    static void zoneHit(Context ctx, int i, String key) {
+        JSONArray[] runs = zoneRuns;
+        JSONArray steps = runs != null && i < runs.length ? runs[i] : null;
+        if (steps != null && steps.length() > 0) {
+            final Context app = ctx.getApplicationContext();
+            Thread t = new Thread(() -> {
+                try { Run.start(app, new JSONObject().put("steps", steps).put("repeat", 1)); }
+                catch (Exception e) { ShellBridge.log("zone run " + e); }
+            }, "ms-zone-run");
+            t.setDaemon(true);
+            t.start();
+        }
+        Events.push(key);
     }
 
     private static final Object AUDIO_LOCK = new Object();

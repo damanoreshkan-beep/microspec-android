@@ -89,7 +89,7 @@ public class SceneActivity extends Activity {
             float fx = e.getRawX() / dm.widthPixels, fy = e.getRawY() / dm.heightPixels;
             for (int i = 0; i < keys.length && i < rects.length; i++) {
                 float[] r = rects[i];
-                if (fx >= r[0] && fx < r[2] && fy >= r[1] && fy < r[3]) { Events.push(keys[i]); break; }
+                if (fx >= r[0] && fx < r[2] && fy >= r[1] && fy < r[3]) { Control.zoneHit(this, i, keys[i]); break; }
             }
         }
         return true;
