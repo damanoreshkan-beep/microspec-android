@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- FULL: system power, merged on top of the shared web-parity manifest in src/main.
+         SCOPE = everything that is neither install-blocking nor pointless, decided from the source
+         rather than from taste, because a manifest change costs a template rebuild AND a reinstall on
+         every device that already has the shell.
+
+         BLOCKED BY PLAY PROTECT (Google's own dev guidance names exactly these four): READ_SMS,
+         RECEIVE_SMS, BIND_NOTIFICATION_LISTENER_SERVICE, BIND_ACCESSIBILITY_SERVICE. Declaring any of
+         them stops a sideloaded install dead.
+
+         POINTLESS EVEN IF DECLARED — the SMS group (SEND_SMS, RECEIVE_MMS, RECEIVE_WAP_PUSH) and the
+         CALL_LOG group (READ/WRITE_CALL_LOG, PROCESS_OUTGOING_CALLS) are HARD-RESTRICTED: never granted
+         without installer allowlisting, so they would sit in the manifest looking alarming and do nothing.
+
+         EXCLUDED BY CHOICE — the special-access set (MANAGE_EXTERNAL_STORAGE,
+         WRITE_SETTINGS, PACKAGE_USAGE_STATS): each needs its own Settings walk to mean anything, and an
+         unusable declaration is only a scare.
+
+         Everything else is here, so a new capability needs Java and a catalogue entry — not a reinstall. -->
+
+    <!-- self-update: the page builds this same app (the package is a digest of the start URL, so it is an
+         UPDATE), hands the bytes over, and Android still shows its own confirmation. Not install-blocking. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <!-- brightness: the one control that needs a special access, granted on a Settings screen the page
+         deep-links (ACTION_MANAGE_WRITE_SETTINGS), never a dialog. Not install-blocking. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- background work -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- screenshot: the capture runs in a foreground service of this type on Android 14+. A normal
+         permission, not install-blocking. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- control.scene wakes the screen to show over the lock: a wake lock with ACQUIRE_CAUSES_WAKEUP, plus
+         TURN_SCREEN_ON which Android 15+ requires to light the display. Both are normal permissions. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+    <!-- control.scene wakes an off screen through a full-screen-intent notification (the alarm/call path).
+         Android 14+ gates it behind "Allow full screen intents" in app settings, which scene opens. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <!-- radios and the network -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" tools:targetApi="t" />
+    <uses-permission android:name="android.permission.NFC" />
+    <!-- Capped at 30 again, which is what the docs prescribe once the app TARGETS 31+: from there the
+         scan/connect split replaces them, and BLUETOOTH_SCAN becomes a real runtime permission instead of
+         being ignored for a legacy target. Removing the cap was right for targetSdk 29 and wrong now. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" tools:targetApi="s" />
+
+    <!-- location, including in the background (phase 5 — it arrived with the capability that uses it) -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+    <!-- the radio and the phone itself (the CALL_LOG group is deliberately absent — see above) -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+
+    <!-- sensors and motion -->
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+
+    <!-- personal stores: usable, unlike SMS and call log -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <uses-permission android:name="android.permission.GET_ACCOUNTS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
+    <!-- media and storage. Legacy storage caps out at 28; from 33 the media types replace it. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:targetApi="t" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:targetApi="t" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:targetApi="t" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" tools:targetApi="34" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Do Not Disturb / silent ringer: a normal access granted on its own Settings screen. Not
+         install-blocking, unlike the notification-LISTENER bind. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
+    <!-- None of this hardware is required: the page degrades, exactly as it does on the web. -->
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.heartrate" android:required="false" />
+
+    <application>
+        <!-- exported=false: only our own AlarmManager PendingIntent can trigger it. -->
+        <receiver android:name="apk.microspec.AlarmReceiver" android:exported="false" />
+
+        <!-- exported=true is required to receive a system broadcast; the filter is the only way in. -->
+        <receiver android:name="apk.microspec.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Keeps working when the screen goes off, at the price Android sets: a persistent notification.
+             No foregroundServiceType — that requirement starts at targetSdk 34 and we are deliberately 29. -->
+        <service android:name="apk.microspec.BackgroundService" android:exported="false" />
+
+        <!-- The MediaSession a WebView cannot have (api.MediaSession is webview_android:false for every
+             member, crbug 40611412). Separate from BackgroundService on purpose: this one carries a
+             MediaStyle notification on its own LOW channel, and the two are started and stopped by
+             different capabilities. exported=false — only our own PendingIntents reach it. -->
+        <service android:name="apk.microspec.MediaService" android:exported="false" />
+
+        <!-- PackageInstaller reports the outcome of a self-update here. -->
+        <receiver android:name="apk.microspec.InstallReceiver" android:exported="false" />
+
+        <!-- The one-time screen-capture consent for control.screenshot. Transparent, no icon, kept out of
+             recents; the bridge launches it from the foreground app so the system dialog comes forward. -->
+        <activity android:name="apk.microspec.ProjectionActivity" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" />
+
+        <!-- control.scene: a full-screen image ABOVE the lock screen. showWhenLocked + turnScreenOn draw it
+             over the keyguard and wake the screen — the one thing the overlay cannot do. Launched from the
+             background bridge under the SYSTEM_ALERT_WINDOW exemption; three taps close it. -->
+        <activity android:name="apk.microspec.SceneActivity" android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:showWhenLocked="true" android:turnScreenOn="true"
+            android:excludeFromRecents="true" android:launchMode="singleTask" />
+
+        <!-- Holds the capture session alive. foregroundServiceType=mediaProjection is what Android 14+
+             requires for the projection to keep running; the two-arg startForeground reads it from here. -->
+        <service android:name="apk.microspec.CaptureService" android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- control.record: screen video to the app's own files, same mediaProjection foreground type. -->
+        <service android:name="apk.microspec.RecordService" android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- The accessibility service behind control.access/nav/tap/swipe/type/screen and the volume-key
+             triggers. BIND_ACCESSIBILITY_SERVICE is the system's own permission on it. On a sideloaded
+             install it lands under "restricted settings" (lift it from the app info menu) and may draw a
+             Play Protect prompt; it does not stop the install when the user allows it. -->
+        <service android:name="apk.microspec.A11yService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:label="@string/app_name" android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/a11y_config" />
+        </service>
+
+        <!-- Device admin for control.lock. BIND_DEVICE_ADMIN is the system's own permission on the
+             receiver, which is how Android guarantees only it can trigger the component — it is NOT in the
+             sideload-blocking set (that is only the SMS and the LISTENER/ACCESSIBILITY binds). The policy
+             set in xml/device_admin is force-lock alone. exported=true so the system can reach it. -->
+        <receiver android:name="apk.microspec.AdminReceiver"
+            android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- SHARE TARGETS. The manifest is baked per template and cannot be patched per app, so every share
+             kind exists as a DISABLED activity-alias in every full shell; a page turns its own on through
+             share.target (PackageManager.setComponentEnabledSetting, persisted across reboots). A farm of
+             dozens of APKs must not all answer "share audio". Each alias targets the one MainActivity and is
+             exported so another app's share sheet can reach it; the intent-filter is the only way in. Not
+             LAUNCHER — a share target must not add a second home-screen icon. -->
+        <activity-alias android:name="apk.microspec.ShareAudio" android:targetActivity="apk.microspec.MainActivity"
+            android:exported="true" android:enabled="false" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="apk.microspec.ShareImage" android:targetActivity="apk.microspec.MainActivity"
+            android:exported="true" android:enabled="false" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="apk.microspec.ShareVideo" android:targetActivity="apk.microspec.MainActivity"
+            android:exported="true" android:enabled="false" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="apk.microspec.ShareText" android:targetActivity="apk.microspec.MainActivity"
+            android:exported="true" android:enabled="false" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name="apk.microspec.ShareAny" android:targetActivity="apk.microspec.MainActivity"
+            android:exported="true" android:enabled="false" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

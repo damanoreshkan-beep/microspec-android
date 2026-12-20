@@ -1,0 +1,48 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Catalogue.java matches the public action catalogue
+        run: deno run -A tools/java-gen.mjs --check
+
+      - name: JavaScript built inside Java parses
+        run: deno run -A tools/validate-js-in-java.mjs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Assemble every flavour, unsigned
+        run: gradle :app:assembleLiteRelease :app:assembleFullRelease :app:assembleGodotRelease :app:assembleFlashRelease :app:assembleMeshRelease --no-daemon --stacktrace
+
+      - name: Publish the templates as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(grep msVersionCode version.properties | cut -d= -f2)
+          tag="bridge-$v-${GITHUB_SHA::7}"
+          mkdir out
+          for f in lite full godot flash mesh; do cp app/build/outputs/apk/$f/release/app-$f-release-unsigned.apk out/template-$f.apk; done
+          (cd out && sha256sum *.apk > SHA256SUMS)
+          gh release create "$tag" out/* --title "bridge $v (${GITHUB_SHA::7})" --notes "Unsigned template APKs built from ${GITHUB_SHA}." --latest

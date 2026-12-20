@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive launcher icon (API 26+; the density-bucket ic_launcher.png stays for 24-25). Both layers are
+     PATCH TARGETS of the pure-Deno builder: the foreground is a bitmap swapped by ZIP entry (told apart from
+     the legacy icon by pixel size alone — AGP shortens res paths), the background a colour overwritten in
+     place in resources.arsc (see values/colors.xml). Standard Image Asset Studio layout. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_bg" />
+    <foreground android:drawable="@mipmap/ic_launcher_fg" />
+</adaptive-icon>

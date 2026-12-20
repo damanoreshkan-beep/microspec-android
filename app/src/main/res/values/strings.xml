@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 40 ASCII bytes. Patch anchor for the pure-Deno resources.arsc label overwrite: the generated
+         app name is UTF-8 encoded, truncated at a codepoint boundary to <=40 bytes and right-padded
+         with spaces to EXACTLY 40 bytes, then written in place (byteLen prefix stays 40; charLen
+         prefix rewritten). Must stay byte-unique so indexOf() finds exactly one hit. -->
+    <string name="app_name">MSAPKFORGE_LABEL_PLACEHOLDER_00000000000</string>
+</resources>

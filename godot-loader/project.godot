@@ -1,0 +1,26 @@
+; The shell's Godot LOADER — the one project baked into the `godot` flavour (exported into
+; template/app/src/godot/assets/, which Godot reads as res:// on Android). It does one thing: asks the shell
+; (MsPortal.pack()) which pack the page started, loads it with ProjectSettings.load_resource_pack and switches to
+; its res://main.tscn. Why: the official library refuses `--main-pack` from the filesystem ("compiled without
+; support for path overrides", measured on apk-see 2026-09-06), and a runtime pack is the documented mod/DLC
+; path — so the engine ships once and every app's project still arrives from its origin, updatable like the web.
+config_version=5
+
+[application]
+config/name="microspec loader"
+run/main_scene="res://loader.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0, 0, 0, 1)
+
+[display]
+window/size/viewport_width=1080
+window/size/viewport_height=2340
+window/handheld/orientation=1
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true

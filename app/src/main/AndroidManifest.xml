@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- WEB PARITY, not system power. These are exactly what a browser grants any site with the user's
+         consent; a stock WebView denies them outright, which made every sensor app in the farm silently
+         broken inside a generated APK. System capabilities (wifi/cell/ble/usb/alarms/services) belong to
+         the `full` template and its origin-locked bridge, never here. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Normal, install-time: SSDP is a multicast question, and Android drops multicast to the app
+         without this lock. It is what gives most LAN hosts a name instead of a bare address. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Declaring the permissions above would otherwise make the hardware implicitly REQUIRED and cut the
+         APK off devices that lack it. Every one of them is optional: the page degrades, as it does on the web. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
+        android:hardwareAccelerated="true">
+
+        <!-- Activity name is FULLY QUALIFIED (not ".MainActivity") because the applicationId is patched
+             per app (see build.gradle): the class lives in the CONSTANT java package, the app's identity
+             does not, and a relative name would resolve against the patched identity and fail. -->
+        <!-- singleTask: ONE instance, always. A share (ACTION_SEND, via a share-alias) into a running app
+             would otherwise spawn a second MainActivity, and ShellBridge's state (web/sink/streams) is
+             static — the new instance overwrites `web` while `sink` still points at the old page, so the
+             shared bytes are emitted to a subscription id the new WebView does not know and are lost. With
+             one instance the share arrives through onNewIntent on the live, subscribed page. -->
+        <activity
+            android:name="apk.microspec.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|density"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

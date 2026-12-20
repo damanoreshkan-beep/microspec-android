@@ -1,0 +1,9 @@
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    // jitpack: usb-serial-for-android (the `flash` flavour's USB serial driver) publishes there only.
+    repositories { google(); mavenCentral(); maven { url 'https://jitpack.io' } }
+}
+rootProject.name = "webview-template"
+include ':app'

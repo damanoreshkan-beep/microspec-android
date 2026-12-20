@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Adaptive-icon BACKGROUND colour. Patch anchor for the pure-Deno resources.arsc overwrite: aapt2
+         stores it as a Res_value {size=8, res0=0, dataType=0x1c INT_COLOR_ARGB8, data=u32 LE}, so the
+         builder looks for the 8 bytes 08 00 00 1C 9B 57 13 FF, asserts exactly ONE hit, and writes the
+         app's colour over the last 4. Must stay byte-unique in the arsc — do not reuse this value. -->
+    <color name="ic_launcher_bg">#FF13579B</color>
+</resources>
