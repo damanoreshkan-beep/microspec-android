@@ -56,6 +56,14 @@ msVersionCode=${catalogue.bridgeVersion}
 msVersionName=bridge ${catalogue.bridgeVersion}
 `;
 
+const CAPS_OUT = new URL("../capabilities.json", import.meta.url);
+const FLAVOURS = ["full", "godot", "mesh", "flash", "os"];
+const carried = (cap, flavour) => !catalogue.flavours?.[cap] || catalogue.flavours[cap].includes(flavour);
+const capsBody = JSON.stringify({
+  bridge: catalogue.bridgeVersion,
+  flavours: Object.fromEntries(FLAVOURS.map((f) => [f, caps.filter((c) => carried(c, f)).join(",")])),
+}, null, 2) + "\n";
+
 const read = (u) => Deno.readTextFile(u).catch(() => null);
 const literal = (await read(BRIDGE_SRC))?.match(/^\s*static final int BRIDGE_VERSION\s*=\s*(\d+)\s*;/m);
 
@@ -64,7 +72,7 @@ if (Deno.args.includes("--check")) {
     console.error(`✗ ShellBridge.java hard-codes BRIDGE_VERSION = ${literal[1]}; it must read Catalogue.BRIDGE_VERSION.`);
     Deno.exit(1);
   }
-  if ((await read(OUT)) !== body || (await read(VER_OUT)) !== verBody) {
+  if ((await read(OUT)) !== body || (await read(VER_OUT)) !== verBody || (await read(CAPS_OUT)) !== capsBody) {
     console.error("✗ generated files are stale: run `deno run -A tools/java-gen.mjs`");
     Deno.exit(1);
   }
@@ -72,5 +80,6 @@ if (Deno.args.includes("--check")) {
 } else {
   await Deno.writeTextFile(OUT, body);
   await Deno.writeTextFile(VER_OUT, verBody);
+  await Deno.writeTextFile(CAPS_OUT, capsBody);
   console.log(`java: ${ids.length} action(s), bridge ${catalogue.bridgeVersion}`);
 }

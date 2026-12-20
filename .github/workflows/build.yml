@@ -44,5 +44,6 @@ jobs:
           tag="bridge-$v-${GITHUB_SHA::7}"
           mkdir out
           for f in lite full godot flash mesh; do cp app/build/outputs/apk/$f/release/app-$f-release-unsigned.apk out/template-$f.apk; done
+          cp capabilities.json out/capabilities.json
           (cd out && sha256sum *.apk > SHA256SUMS)
           gh release create "$tag" out/* --title "bridge $v (${GITHUB_SHA::7})" --notes "Unsigned template APKs built from ${GITHUB_SHA}." --latest

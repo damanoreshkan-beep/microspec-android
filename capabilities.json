@@ -1,0 +1,10 @@
+{
+  "bridge": 49,
+  "flavours": {
+    "full": "advertise,advertise-raw,alarm,background,ble,cell,files,lan,location,media,notify,server,share,system,usb,wifi",
+    "godot": "advertise,advertise-raw,alarm,background,ble,cell,files,godot,lan,location,media,notify,server,share,system,usb,wifi",
+    "mesh": "advertise,advertise-raw,alarm,background,ble,cell,files,lan,location,media,mesh,notify,server,share,system,usb,wifi",
+    "flash": "advertise,advertise-raw,alarm,background,ble,cell,files,flash,lan,location,media,notify,server,share,system,usb,wifi",
+    "os": "advertise,advertise-raw,alarm,audit,background,ble,cell,control,files,lan,location,media,mesh,notify,server,share,system,usb,wifi"
+  }
+}
