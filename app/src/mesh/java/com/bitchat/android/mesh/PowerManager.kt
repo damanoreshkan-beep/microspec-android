@@ -94,6 +94,13 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
     @Volatile private var batteryLevel = 100
     @Volatile private var isCharging = false
     @Volatile private var isAppInBackground = true
+    @Volatile private var held = false
+
+    /** While held, a backgrounded app keeps the foreground profile: the host is serving peers off-screen. */
+    fun setHeld(on: Boolean) {
+        held = on
+        refreshProfile()
+    }
     @Volatile private var hasDirectPeers = false
     @Volatile private var shutdown = false
 
@@ -255,7 +262,7 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
         val next = PowerProfileResolver.resolve(
             batteryLevel = batteryLevel,
             isCharging = isCharging,
-            isBackground = isAppInBackground,
+            isBackground = isAppInBackground && !held,
             hasDirectPeers = hasDirectPeers
         )
         if (_profile.value != next) {

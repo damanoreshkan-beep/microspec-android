@@ -113,7 +113,28 @@ final class MeshLayer {
         t.start();
     }
 
+    // bitchat's PowerManager treats a backgrounded app as idle and stops both the BLE scan and the
+    // advertising set; measured 2026-12-20 on the S22: the moment the OS app left the screen the log read
+    // "mode=POWER_SAVER, background=true", "BLE scan stopped", "Stop AdvertingSet", and the other phone lost
+    // it for good. A mesh bridge exists to be reached while the app is out of sight, so while it is on the
+    // power profile is the foreground one and a foreground service keeps the process alive.
+    private static volatile boolean held = false;
+
+    private static void hold(boolean on) {
+        Context app = activity.getApplicationContext();
+        com.bitchat.android.mesh.PowerManager.Companion.getInstance(app).setHeld(on);
+        if (on == held) return;
+        held = on;
+        try {
+            if (on) Background.start(app, new JSONObject().put("title", "Mesh bridge").put("body", "Reachable over Bluetooth"));
+            else Background.stop(app);
+        } catch (Exception e) {
+            ShellBridge.log("mesh hold " + e);
+        }
+    }
+
     static JSONObject stop() throws Exception {
+        if (held) hold(false);
         bridgeOn = false;
         if (svc != null) { try { svc.stopServices(); } catch (Exception ignore) {} svc = null; }
         return new JSONObject().put("running", false);
@@ -172,6 +193,7 @@ final class MeshLayer {
         BluetoothMeshService s = svc;
         if (on && s == null) throw new Exception("mesh not started");
         bridgeOn = on;
+        hold(on);
         JSONObject o = new JSONObject().put("on", on);
         if (on) {
             o.put("token", LanServer.tokenOf(activity.getApplicationContext()))
