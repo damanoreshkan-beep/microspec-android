@@ -267,7 +267,7 @@ public class MainActivity extends Activity {
                 super.onPageStarted(view, url, favicon);
                 // EVERY navigation, never once at startup: a page can navigate itself off our origin,
                 // and the bridge must not travel with it.
-                ShellBridge.onPageStarted(url);
+                ShellBridge.onPageStarted(view, url);
             }
 
             @Override
@@ -277,6 +277,7 @@ public class MainActivity extends Activity {
                 // outlives the page that owns it. Rebuilding is the only honest answer, and the WebView
                 // whose renderer is gone can never be reused: it must be destroyed and replaced.
                 if (view != web) return false;
+                ShellBridge.onDestroy(view);
                 ViewGroup parent = (ViewGroup) view.getParent();
                 if (parent != null) parent.removeView(view);
                 view.destroy();
@@ -397,7 +398,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); GodotLayer.onResume(); MeshLayer.onResume(); }
     @Override protected void onPause() { GodotLayer.onPause(); MeshLayer.onPause(); super.onPause(); }
     @Override protected void onStop() { GodotLayer.onStop(); MeshLayer.onStop(); super.onStop(); }
-    @Override protected void onDestroy() { GodotLayer.onDestroy(); MeshLayer.onDestroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { ShellBridge.onDestroy(web); GodotLayer.onDestroy(); MeshLayer.onDestroy(); super.onDestroy(); }
 
     /** A FILE the engine rendered for a save — streamed into Downloads (a still at the sensor's size is tens of
      *  megabytes; it never becomes a string or a byte array in memory). */

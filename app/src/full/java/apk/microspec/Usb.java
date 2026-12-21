@@ -33,6 +33,8 @@ final class Usb {
     private static UsbInterface iface;
     private static UsbDevice owner;   // the open device, so close() can release every interface we claimed
     private static final String ACTION_PERM = "apk.microspec.USB_PERMISSION";
+    private static int requestNumber;
+    private static Grant pending;
 
     private static final char[] HEX = "0123456789abcdef".toCharArray();
 
@@ -69,44 +71,97 @@ final class Usb {
 
     interface OpenSink { void ok(JSONObject o); void fail(String code, String detail); }
 
+    private static final class Grant extends BroadcastReceiver {
+        final Context app;
+        final UsbManager manager;
+        final UsbDevice device;
+        final int index;
+        final boolean scoped;
+        final OpenSink sink;
+        final String action = ACTION_PERM + "." + (++requestNumber);
+        PendingIntent intent;
+
+        Grant(Context ctx, UsbManager manager, UsbDevice device, int index, boolean scoped, OpenSink sink) {
+            this.app = ctx.getApplicationContext();
+            this.manager = manager;
+            this.device = device;
+            this.index = index;
+            this.scoped = scoped;
+            this.sink = sink;
+        }
+
+        void request() {
+            IntentFilter filter = new IntentFilter(action);
+            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(this, filter, Context.RECEIVER_NOT_EXPORTED);
+            else app.registerReceiver(this, filter);
+            int flags = PendingIntent.FLAG_ONE_SHOT;
+            if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+            intent = PendingIntent.getBroadcast(app, 0, new Intent(action).setPackage(app.getPackageName()), flags);
+            manager.requestPermission(device, intent);
+        }
+
+        void cancel() {
+            if (pending == this) pending = null;
+            try { app.unregisterReceiver(this); } catch (Exception ignored) { }
+            if (intent != null) intent.cancel();
+        }
+
+        @Override public void onReceive(Context c, Intent i) {
+            if (pending != this || !action.equals(i.getAction())) return;
+            cancel();
+            UsbDevice d = i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+            if (!i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) || !device.equals(d)) {
+                sink.fail("denied", "usb permission");
+                return;
+            }
+            try {
+                if (!manager.hasPermission(device)) { sink.fail("denied", "usb permission"); return; }
+                doOpen(app, manager, device, index, scoped, sink);
+            } catch (Exception e) { sink.fail("failed", String.valueOf(e.getMessage())); }
+        }
+    }
+
+    static void pageEnded() {
+        if (pending != null) pending.cancel();
+        UsbSession.release();
+    }
+
     /** Open + claim a device by vid/pid, asking the user once. Async: the permission dialog answers through
      *  a receiver, so the bridge replies from the sink rather than optimistically. */
     static void open(Context ctx, JSONObject args, final OpenSink sink) throws Exception {
         final int vid = args.getInt("vid"), pid = args.getInt("pid");
         final int ifIdx = args.optInt("iface", 0);
+        if (args.has("session") && !(args.opt("session") instanceof Boolean)) throw new Exception("badArgs:session");
+        final boolean scoped = args.optBoolean("session", false);
         final UsbManager um = mgr(ctx);
         final UsbDevice dev = find(ctx, vid, pid);
         if (dev == null) { sink.fail("unavailable", "no device " + vid + ":" + pid); return; }
-        if (um.hasPermission(dev)) { doOpen(um, dev, ifIdx, sink); return; }
-
-        final Context app = ctx.getApplicationContext();
-        BroadcastReceiver rx = new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) {
-                try { app.unregisterReceiver(this); } catch (Exception ignored) { }
-                UsbDevice d = i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-                boolean granted = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
-                if (granted && d != null) doOpen(um, d, ifIdx, sink);
-                else sink.fail("denied", "usb permission");
-            }
-        };
-        IntentFilter filter = new IntentFilter(ACTION_PERM);
-        // API 34 refuses an unflagged receiver for a non-system broadcast; NOT_EXPORTED (4) keeps it internal.
-        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(rx, filter, 4);
-        else app.registerReceiver(rx, filter);
-        int piFlags = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0; // system fills EXTRA_DEVICE
-        PendingIntent pi = PendingIntent.getBroadcast(app, 0,
-                new Intent(ACTION_PERM).setPackage(app.getPackageName()), piFlags);
-        um.requestPermission(dev, pi);
+        if (pending != null) { sink.fail("failed", "usb permission pending"); return; }
+        if (um.hasPermission(dev)) { doOpen(ctx, um, dev, ifIdx, scoped, sink); return; }
+        Grant grant = new Grant(ctx, um, dev, ifIdx, scoped, sink);
+        pending = grant;
+        try { grant.request(); }
+        catch (Exception e) { grant.cancel(); throw e; }
     }
 
-    private static void doOpen(UsbManager um, UsbDevice dev, int ifIdx, OpenSink sink) {
+    private static void doOpen(Context ctx, UsbManager um, UsbDevice dev, int ifIdx, boolean scoped, OpenSink sink) {
+        UsbDeviceConnection c = null;
         try {
+            UsbSession.release();
             close();
-            UsbDeviceConnection c = um.openDevice(dev);
+            c = um.openDevice(dev);
             if (c == null) { sink.fail("failed", "openDevice returned null"); return; }
             if (ifIdx < 0 || ifIdx >= dev.getInterfaceCount()) ifIdx = 0;
             UsbInterface itf = dev.getInterface(ifIdx);
-            if (!c.claimInterface(itf, true)) { c.close(); sink.fail("failed", "claimInterface"); return; }
+            if (!c.claimInterface(itf, true)) { sink.fail("failed", "claimInterface"); return; }
+            JSONObject o = new JSONObject().put("opened", true).put("vid", dev.getVendorId()).put("pid", dev.getProductId());
+            String nm = dev.getProductName(); if (nm != null) o.put("name", nm);
+            if (scoped) {
+                o.put("session", UsbSession.attach(ctx, dev, c, itf));
+                c = null;
+                sink.ok(o);
+                return;
+            }
             // Claim EVERY other interface too (force = detach any kernel driver on it). A CDC device such as the
             // CH9102 serial bridge routes its class control requests (SET_LINE_CODING = baud, SET_CONTROL_LINE_STATE
             // = DTR/RTS, which is how esptool resets an ESP32 into the bootloader) to its COMM interface, NOT the
@@ -118,21 +173,25 @@ final class Usb {
                 try { c.claimInterface(dev.getInterface(i), true); } catch (Exception ignored) { }
             }
             conn = c; iface = itf; owner = dev;
-            JSONObject o = new JSONObject().put("opened", true).put("vid", dev.getVendorId()).put("pid", dev.getProductId());
-            String nm = dev.getProductName(); if (nm != null) o.put("name", nm);
+            c = null;
             sink.ok(o);
         } catch (Exception e) { sink.fail("failed", String.valueOf(e.getMessage())); }
+        finally { if (c != null) c.close(); }
     }
 
     /** A control transfer on the open device. IN (reqType&0x80) returns hex; OUT sends the hex `data`. */
     static JSONObject control(JSONObject args) throws Exception {
         if (conn == null) throw new Exception("unavailable:not open");
+        return control(conn, args);
+    }
+
+    static JSONObject control(UsbDeviceConnection connection, JSONObject args) throws Exception {
         int reqType = args.getInt("reqType"), request = args.getInt("request"), value = args.getInt("value"), index = args.getInt("index");
         boolean in = (reqType & 0x80) != 0;
         byte[] buf; int len;
         if (in) { len = args.optInt("length", 4); buf = new byte[len]; }
         else { buf = unhex(args.optString("data", "")); len = buf.length; }
-        int r = conn.controlTransfer(reqType, request, value, index, buf, len, 1000);
+        int r = connection.controlTransfer(reqType, request, value, index, buf, len, 1000);
         if (r < 0) throw new Exception("failed:control " + r);
         JSONObject o = new JSONObject().put("len", r);
         if (in) o.put("data", hex(buf, r));

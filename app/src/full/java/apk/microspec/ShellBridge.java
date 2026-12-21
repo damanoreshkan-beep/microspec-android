@@ -59,8 +59,12 @@ final class ShellBridge {
     private static String allowedOrigin = "";
     private static String capabilities = "";
     private static boolean live = false;          // is the CURRENT page allowed to see the bridge?
+    private static volatile Object usbPage;
 
     static void install(Activity a, WebView w, String origin, String caps) {
+        usbPage = null;
+        Usb.pageEnded();
+        live = false;
         activity = a;
         web = w;
         allowedOrigin = origin == null ? "" : origin.trim();
@@ -76,13 +80,26 @@ final class ShellBridge {
     }
 
     /** Re-evaluated on every navigation: a page that walks off our origin loses the bridge. */
-    static void onPageStarted(String url) {
+    static void onPageStarted(WebView view, String url) {
+        if (view != web) return;
+        usbPage = null;
+        Usb.pageEnded();
         live = originOf(url) != null && originOf(url).equals(allowedOrigin) && url.startsWith("https://");
+        if (live) usbPage = new Object();
         // A transmitter outlives its page unless something stops it: startAdvertising belongs to the
         // PROCESS, not the document, so a reload or a walk off-origin would otherwise leave the radio
         // talking with nothing on screen that knows it. A scan is stopped when its subscription is
         // dropped; a call has no such moment, so this is it.
         if (activity != null) { try { Peripherals.silence(activity); } catch (Exception ignored) { } }
+    }
+
+    static void onDestroy(WebView view) {
+        if (view == null || view != web) return;
+        usbPage = null;
+        Usb.pageEnded();
+        live = false;
+        web = null;
+        activity = null;
     }
 
     private static String originOf(String url) {
@@ -106,13 +123,20 @@ final class ShellBridge {
     // ---- the wire ----------------------------------------------------------
 
     static class Api {
+        private final WebView source = web;
+
         @JavascriptInterface
         public int version() { return BRIDGE_VERSION; }
 
         @JavascriptInterface
         public void call(final String id, final String action, final String argsJson) {
-            if (activity == null) return;
-            activity.runOnUiThread(() -> withPermissions(id, action, () -> dispatch(id, action, argsJson)));
+            final Object page = usbPage;
+            final Activity host = activity;
+            if (host == null || action == null) return;
+            host.runOnUiThread(() -> {
+                if (action.startsWith("usb.") && (source != web || page != usbPage)) return;
+                withPermissions(id, action, () -> dispatch(id, action, argsJson));
+            });
         }
 
         @JavascriptInterface
@@ -404,12 +428,11 @@ final class ShellBridge {
             }
             if ("ble.silence".equals(action)) { reply(id, true, Peripherals.silence(activity), null, null); return; }
             if ("usb.list".equals(action)) { reply(id, true, Peripherals.usb(activity), null, null); return; }
-            if ("usb.open".equals(action)) {
-                // Asynchronous: the USB permission dialog answers through a receiver, so reply from the sink.
-                Usb.open(activity, args, new Usb.OpenSink() {
-                    @Override public void ok(JSONObject o) { reply(id, true, o, null, null); }
-                    @Override public void fail(String code, String detail) { reply(id, false, null, code, detail); }
-                });
+            if ("usb.open".equals(action)) { Usb.open(activity, args, usbSink(id, 0)); return; }
+            if ("usb.close".equals(action)) { reply(id, true, UsbSession.close(args), null, null); return; }
+            if (("usb.bulk".equals(action) || "usb.control".equals(action)) && args.has("session")) {
+                int session = UsbSession.handle(args);
+                UsbSession.transfer(session, "usb.bulk".equals(action), args, usbSink(id, session));
                 return;
             }
             if ("usb.control".equals(action)) { reply(id, true, Usb.control(args), null, null); return; }
@@ -674,9 +697,24 @@ final class ShellBridge {
         } catch (Exception ignored) { }
     }
 
+    private static Usb.OpenSink usbSink(final String id, final int session) {
+        final Object page = usbPage;
+        return new Usb.OpenSink() {
+            @Override public void ok(JSONObject o) { reply(id, true, o, null, null, page, session); }
+            @Override public void fail(String code, String detail) { reply(id, false, null, code, detail, page, session); }
+        };
+    }
+
     /** Settle one request in the page. `stream` is reserved for subscribe, which bridge 1 has none of. */
     private static void reply(final String id, final boolean ok, final JSONObject value, final String code, final String detail) {
-        if (web == null || activity == null) return;
+        reply(id, ok, value, code, detail, null, 0);
+    }
+
+    private static void reply(final String id, final boolean ok, final JSONObject value, final String code, final String detail,
+                              final Object page, final int session) {
+        if (page != null && page != usbPage) return;
+        final Activity host = activity;
+        if (web == null || host == null) return;
         try {
             final JSONObject msg = new JSONObject();
             msg.put("id", id);
@@ -685,7 +723,14 @@ final class ShellBridge {
             if (code != null) msg.put("code", code);
             if (detail != null) msg.put("detail", detail);
             final String js = deliverJs(msg);
-            activity.runOnUiThread(() -> { if (web != null) web.evaluateJavascript(js, null); });
+            host.runOnUiThread(() -> {
+                if (web == null || (page != null && page != usbPage)) return;
+                if (session != 0 && !UsbSession.matches(session)) {
+                    reply(id, false, null, "unavailable", "stale usb session");
+                    return;
+                }
+                web.evaluateJavascript(js, null);
+            });
         } catch (Exception ignored) {
             // A reply we cannot even encode: the promise stays pending rather than settling with a lie.
         }

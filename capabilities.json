@@ -1,5 +1,5 @@
 {
-  "bridge": 52,
+  "bridge": 53,
   "flavours": {
     "full": "advertise,advertise-raw,alarm,background,ble,cell,files,lan,location,media,notify,server,share,system,usb,wifi",
     "godot": "advertise,advertise-raw,alarm,background,ble,cell,files,godot,lan,location,media,notify,server,share,system,usb,wifi",

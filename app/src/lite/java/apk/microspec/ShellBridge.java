@@ -16,9 +16,11 @@ final class ShellBridge {
         // Intentionally empty. See src/full/ for the real one.
     }
 
-    static void onPageStarted(String url) {
+    static void onPageStarted(WebView view, String url) {
         // Intentionally empty.
     }
+
+    static void onDestroy(WebView view) { }
 
     static void onShareIntent(android.content.Context ctx, android.content.Intent intent) {
         // Intentionally empty: lite declares no share aliases, so it never receives an ACTION_SEND.
