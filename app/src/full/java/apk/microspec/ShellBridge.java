@@ -665,8 +665,7 @@ final class ShellBridge {
     }
 
     /**
-     * The ONE place a frame becomes JavaScript. Both paths go through it, so there is a single string
-     * literal in the whole bridge to get wrong — and the validator checks exactly this one.
+     * Small replies and subscription events. Scoped USB data travels over its own message port.
      *
      * It prefers a direct call into the page: an event dispatch has more between the shell and the
      * listener, and the evening this cost was spent because a malformed CustomEvent threw silently
@@ -700,7 +699,20 @@ final class ShellBridge {
     private static Usb.OpenSink usbSink(final String id, final int session) {
         final Object page = usbPage;
         return new Usb.OpenSink() {
-            @Override public void ok(JSONObject o) { reply(id, true, o, null, null, page, session); }
+            @Override public void ok(JSONObject o) {
+                int opened = session == 0 ? o.optInt("session", 0) : 0;
+                if (opened == 0) { reply(id, true, o, null, null, page, session); return; }
+                if (page == null || page != usbPage || web == null || !UsbSession.matches(opened)) return;
+                UsbReplies.open(web, allowedOrigin, opened, () -> {
+                    if (page != usbPage) return;
+                    if (!UsbSession.matches(opened)) { fail("unavailable", "stale usb session"); return; }
+                    reply(id, true, o, null, null, page, 0);
+                }, () -> {
+                    if (page != usbPage) return;
+                    if (UsbSession.matches(opened)) UsbSession.release();
+                    fail("failed", "usb reply channel");
+                });
+            }
             @Override public void fail(String code, String detail) { reply(id, false, null, code, detail, page, session); }
         };
     }
@@ -722,14 +734,21 @@ final class ShellBridge {
             if (value != null) msg.put("value", value);
             if (code != null) msg.put("code", code);
             if (detail != null) msg.put("detail", detail);
-            final String js = deliverJs(msg);
+            final String payload = session != 0 && ok ? msg.toString() : deliverJs(msg);
             host.runOnUiThread(() -> {
                 if (web == null || (page != null && page != usbPage)) return;
                 if (session != 0 && !UsbSession.matches(session)) {
                     reply(id, false, null, "unavailable", "stale usb session");
                     return;
                 }
-                web.evaluateJavascript(js, null);
+                if (session != 0 && ok) {
+                    if (!UsbReplies.send(session, payload)) {
+                        UsbSession.release();
+                        reply(id, false, null, "unavailable", "usb reply channel closed");
+                    }
+                    return;
+                }
+                web.evaluateJavascript(payload, null);
             });
         } catch (Exception ignored) {
             // A reply we cannot even encode: the promise stays pending rather than settling with a lie.

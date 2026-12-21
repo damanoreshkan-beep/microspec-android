@@ -302,8 +302,7 @@ public class MainActivity extends Activity {
         // replaces the one reading the status bar carried (it shows whenever the shell is present).
         applyImmersive();
 
-        if (savedInstanceState != null) web.restoreState(savedInstanceState);
-        else web.loadUrl(url);
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(url);
 
         // A share that COLD-STARTS the app (Telegram → the share sheet → us) arrives as this Activity's
         // launch intent. The page has not loaded yet, so the full bridge HOLDS it until the page subscribes;

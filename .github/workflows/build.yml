@@ -32,6 +32,9 @@ jobs:
       - name: Check USB session ordering and cleanup
         run: deno run --allow-read --allow-write --allow-run=javac,java tools/validate-usb-session.mjs
 
+      - name: Check USB replies in WebView
+        run: deno run --allow-read --allow-write --allow-run=javac,java tools/validate-usb-replies.mjs
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'

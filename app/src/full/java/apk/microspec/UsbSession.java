@@ -19,11 +19,14 @@ import org.json.JSONObject;
 
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 final class UsbSession extends BroadcastReceiver {
+    private static final int HACKRF_VID = 0x1d50, HACKRF_PID = 0x6089;
+    private static final int VENDOR_OUT = 0x40, SET_MODE = 1, MODE_OFF = 0, MODE_RX = 1;
     private static final ThreadPoolExecutor IO = worker("ms-usb", 8);
     private static final ThreadPoolExecutor PACK = worker("ms-usb-pack", 2);
     private static final ArrayBlockingQueue<Integer> FREE = new ArrayBlockingQueue<>(2);
@@ -49,6 +52,8 @@ final class UsbSession extends BroadcastReceiver {
     private volatile String lastError = "none";
     private boolean running;
     private boolean retiring;
+    private boolean hackrfRx;
+    private volatile boolean detached;
 
     private UsbSession(Context ctx, UsbDevice device, UsbDeviceConnection connection, UsbInterface iface) {
         this.app = ctx.getApplicationContext();
@@ -68,8 +73,9 @@ final class UsbSession extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context ctx, Intent intent) {
-        UsbDevice detached = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-        if (active == this && device.equals(detached)) {
+        UsbDevice removed = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+        if (active == this && device.equals(removed)) {
+            detached = true;
             lastError = "detached";
             release();
         }
@@ -90,15 +96,25 @@ final class UsbSession extends BroadcastReceiver {
         UsbSession s = active;
         if (s == null) return;
         active = null;
+        UsbReplies.close(s.id);
         try { s.app.unregisterReceiver(s); } catch (Exception ignored) { }
         synchronized (s) {
             s.retiring = true;
             if (s.running) return;
         }
-        s.dispose();
+        if (s.hackrfRx && !s.detached) ForkJoinPool.commonPool().execute(s::dispose);
+        else s.dispose();
     }
 
     private void dispose() {
+        try {
+            if (hackrfRx && !detached && attached()) {
+                UsbSession next = active;
+                if (next == null || !device.equals(next.device)) {
+                    connection.controlTransfer(VENDOR_OUT, SET_MODE, MODE_OFF, 0, null, 0, 100);
+                }
+            }
+        } catch (Exception ignored) { }
         try { connection.releaseInterface(iface); } catch (Exception ignored) { }
         try { connection.close(); } catch (Exception ignored) { }
         Log.i("msUsb", "close reads=" + reads + " bytes=" + bytes + " controls=" + controls
@@ -177,7 +193,13 @@ final class UsbSession extends BroadcastReceiver {
     private JSONObject control(JSONObject args) throws Exception {
         if (args.has("length")) number(args, "length", 0, 65535);
         if (args.optString("data", "").length() > 2 * 65535) throw new IllegalArgumentException("badArgs:data");
-        return Usb.control(connection, args);
+        JSONObject result = Usb.control(connection, args);
+        if (device.getVendorId() == HACKRF_VID && device.getProductId() == HACKRF_PID && iface.getId() == 0
+                && args.getInt("reqType") == VENDOR_OUT && args.getInt("request") == SET_MODE) {
+            hackrfRx = args.getInt("value") == MODE_RX && args.getInt("index") == 0
+                && args.optString("data", "").isEmpty();
+        }
+        return result;
     }
 
     private boolean attached() {
