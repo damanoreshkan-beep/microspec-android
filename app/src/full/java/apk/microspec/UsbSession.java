@@ -11,19 +11,30 @@ import android.hardware.usb.UsbEndpoint;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
 import android.os.Build;
+import android.os.SystemClock;
 import android.util.Base64;
+import android.util.Log;
 
 import org.json.JSONObject;
 
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Callable;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 final class UsbSession extends BroadcastReceiver {
-    private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(
-        1, 1, 10, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8), r -> new Thread(r, "ms-usb"));
-    static { IO.allowCoreThreadTimeOut(true); }
+    private static final ThreadPoolExecutor IO = worker("ms-usb", 8);
+    private static final ThreadPoolExecutor PACK = worker("ms-usb-pack", 2);
+    private static final ArrayBlockingQueue<Integer> FREE = new ArrayBlockingQueue<>(2);
+    static { FREE.add(0); FREE.add(1); }
+
+    private static ThreadPoolExecutor worker(String name, int capacity) {
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(capacity), r -> new Thread(r, name));
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
 
     private static int sequence;
     private static volatile UsbSession active;
@@ -32,6 +43,10 @@ final class UsbSession extends BroadcastReceiver {
     private final UsbDevice device;
     private final UsbDeviceConnection connection;
     private final UsbInterface iface;
+    private final byte[][] buffers = new byte[2][];
+    private final long started = SystemClock.elapsedRealtime();
+    private long reads, bytes, controls, retries;
+    private volatile String lastError = "none";
     private boolean running;
     private boolean retiring;
 
@@ -54,7 +69,10 @@ final class UsbSession extends BroadcastReceiver {
 
     @Override public void onReceive(Context ctx, Intent intent) {
         UsbDevice detached = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-        if (active == this && device.equals(detached)) release();
+        if (active == this && device.equals(detached)) {
+            lastError = "detached";
+            release();
+        }
     }
 
     static boolean matches(int id) {
@@ -83,6 +101,9 @@ final class UsbSession extends BroadcastReceiver {
     private void dispose() {
         try { connection.releaseInterface(iface); } catch (Exception ignored) { }
         try { connection.close(); } catch (Exception ignored) { }
+        Log.i("msUsb", "close reads=" + reads + " bytes=" + bytes + " controls=" + controls
+            + " retries=" + retries + " elapsedMs=" + (SystemClock.elapsedRealtime() - started)
+            + " lastError=" + lastError);
     }
 
     private static int number(JSONObject args, String key, int min, int max) {
@@ -101,20 +122,49 @@ final class UsbSession extends BroadcastReceiver {
         UsbSession s = active;
         if (s == null || s.id != id) { sink.fail("unavailable", "stale usb session"); return; }
         try { IO.execute(() -> s.run(bulk, args, sink)); }
-        catch (RejectedExecutionException e) { sink.fail("failed", "usb queue full"); }
+        catch (RejectedExecutionException e) {
+            s.lastError = "queue";
+            sink.fail("failed", "usb queue full");
+        }
     }
 
     private void run(boolean bulk, JSONObject args, Usb.OpenSink sink) {
+        final int slot;
+        try { slot = FREE.take(); }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            sink.fail("failed", "usb interrupted");
+            return;
+        }
+        Callable<JSONObject> response;
+        try { response = issue(bulk, args, slot); }
+        catch (Exception e) { response = () -> { throw e; }; }
+        final Callable<JSONObject> encode = response;
+        PACK.execute(() -> {
+            try {
+                if (active != this) { sink.fail("unavailable", "stale usb session"); return; }
+                JSONObject result = encode.call();
+                if (active == this) sink.ok(result);
+                else sink.fail("unavailable", "stale usb session");
+            } catch (Exception e) { sink.fail("failed", String.valueOf(e.getMessage())); }
+            finally { FREE.add(slot); }
+        });
+    }
+
+    private Callable<JSONObject> issue(boolean bulk, JSONObject args, int slot) throws Exception {
         synchronized (this) {
-            if (active != this) { sink.fail("unavailable", "stale usb session"); return; }
+            if (active != this) throw new IllegalStateException("stale usb session");
             running = true;
         }
         try {
-            JSONObject result = bulk ? read(args) : control(args);
-            if (active == this) sink.ok(result);
-            else sink.fail("unavailable", "stale usb session");
-        } catch (Exception e) { sink.fail("failed", String.valueOf(e.getMessage())); }
-        finally {
+            if (bulk) return read(args, slot);
+            JSONObject result = control(args);
+            controls++;
+            return () -> result;
+        } catch (Exception e) {
+            if (active == this) lastError = e instanceof IllegalArgumentException ? "arguments" : bulk ? "read" : "control";
+            throw e;
+        } finally {
             boolean close;
             synchronized (this) {
                 running = false;
@@ -130,7 +180,12 @@ final class UsbSession extends BroadcastReceiver {
         return Usb.control(connection, args);
     }
 
-    private JSONObject read(JSONObject args) throws Exception {
+    private boolean attached() {
+        UsbManager manager = (UsbManager) app.getSystemService(Context.USB_SERVICE);
+        return manager != null && device.equals(manager.getDeviceList().get(device.getDeviceName())) && manager.hasPermission(device);
+    }
+
+    private Callable<JSONObject> read(JSONObject args, int slot) throws Exception {
         int address = number(args, "ep", 128, 255);
         int length = args.has("length") ? number(args, "length", 1, 262144) : 512;
         int timeout = args.has("timeout") ? number(args, "timeout", 1, 1500) : 1000;
@@ -139,10 +194,22 @@ final class UsbSession extends BroadcastReceiver {
             UsbEndpoint ep = iface.getEndpoint(i);
             if (ep.getAddress() != address || ep.getDirection() != UsbConstants.USB_DIR_IN
                     || ep.getType() != UsbConstants.USB_ENDPOINT_XFER_BULK) continue;
-            byte[] buf = new byte[length];
+            if (buffers[slot] == null || buffers[slot].length < length) buffers[slot] = new byte[length];
+            byte[] buf = buffers[slot];
+            long deadline = SystemClock.elapsedRealtimeNanos() + TimeUnit.MILLISECONDS.toNanos(timeout);
             int count = connection.bulkTransfer(ep, buf, length, timeout);
+            if (count < 0 && active == this && SystemClock.elapsedRealtimeNanos() < deadline && attached()) {
+                int left = (int) TimeUnit.NANOSECONDS.toMillis(deadline - SystemClock.elapsedRealtimeNanos());
+                if (left > 0 && active == this) {
+                    retries++;
+                    count = connection.bulkTransfer(ep, buf, length, left);
+                }
+            }
             if (count < 0) throw new Exception("failed:bulk " + count);
-            return new JSONObject().put("len", count).put("data", Base64.encodeToString(buf, 0, count, Base64.NO_WRAP));
+            reads++;
+            bytes += count;
+            final int size = count;
+            return () -> new JSONObject().put("len", size).put("data", Base64.encodeToString(buf, 0, size, Base64.NO_WRAP));
         }
         throw new IllegalArgumentException("badArgs:bulk IN endpoint");
     }
