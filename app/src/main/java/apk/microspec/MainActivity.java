@@ -44,9 +44,11 @@ import java.util.List;
 public class MainActivity extends Activity {
     private View fsView;                                  // the element-fullscreen overlay, when one is up
     private WebChromeClient.CustomViewCallback fsCb;
+    private boolean keepSystemBars;
 
     // Immersive sticky sails away whenever focus does; reapplying on focus is the documented dance.
     private void applyImmersive() {
+        if (keepSystemBars) return;
         View decor = getWindow().getDecorView();
         decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -170,6 +172,8 @@ public class MainActivity extends Activity {
             return;
         }
 
+        String startPath = Uri.parse(url).getPath();
+        keepSystemBars = "/fonoteka/".equals(startPath) || "/fonoteka".equals(startPath);
         web = new WebView(this);
         web.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
