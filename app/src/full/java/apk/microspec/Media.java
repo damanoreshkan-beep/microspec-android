@@ -17,6 +17,8 @@ final class Media {
                 .putExtra("playing", args.optBoolean("playing", true))
                 .putExtra("prev", args.optBoolean("prev", false))
                 .putExtra("next", args.optBoolean("next", false));
+        String artwork = args.optString("artwork", "");
+        if (!artwork.isEmpty() && artwork.length() <= 196608) i.putExtra("artwork", artwork);
         // A running service is UPDATED in place, never restarted. From Android 12 a foreground service may
         // not be STARTED from the background, and the reconnect path does exactly that: the stream drops
         // while the phone is in a pocket, the page rebuilds its element and re-announces what is playing.

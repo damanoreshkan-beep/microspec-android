@@ -8,6 +8,9 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Icon;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.media.MediaMetadata;
@@ -61,6 +64,7 @@ public class MediaService extends Service {
     interface CommandSink { void onCommand(String command); }
 
     private MediaSession session;
+    private Bitmap artwork;
     private String title = "", artist = "", album = "";
     private boolean playing = false, hasPrev = false, hasNext = false;
 
@@ -79,12 +83,27 @@ public class MediaService extends Service {
 
     private void read(Intent intent) {
         if (intent == null) return;
+        if (!title.equals(intent.getStringExtra("title")) || !artist.equals(str(intent.getStringExtra("artist")))) artwork = null;
+        if (intent.hasExtra("artwork")) artwork = decodeArtwork(intent.getStringExtra("artwork"));
         title = String.valueOf(intent.getStringExtra("title"));
         artist = str(intent.getStringExtra("artist"));
         album = str(intent.getStringExtra("album"));
         playing = intent.getBooleanExtra("playing", true);
         hasPrev = intent.getBooleanExtra("prev", false);
         hasNext = intent.getBooleanExtra("next", false);
+    }
+
+    private static Bitmap decodeArtwork(String data) {
+        try {
+            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+            if (bounds.outWidth != 384 || bounds.outHeight != 384 || !"image/jpeg".equals(bounds.outMimeType)) return null;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
     }
 
     @Override
@@ -133,14 +152,15 @@ public class MediaService extends Service {
     private void publish(boolean start) {
         ensureChannel(this);
 
-        session.setMetadata(new MediaMetadata.Builder()
+        MediaMetadata.Builder metadata = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
                 // A live stream has no length. -1 is the documented "unknown", and System UI draws no
                 // scrubber for it; 0 would draw a progress bar frozen at the start, which reads as broken.
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, -1L)
-                .build());
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, -1L);
+        if (artwork != null) metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork);
+        session.setMetadata(metadata.build());
 
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                 | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP;
@@ -157,6 +177,7 @@ public class MediaService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL)
                 : new Notification.Builder(this);
+        if (artwork != null) b.setLargeIcon(artwork);
         b.setContentTitle(title)
          .setContentText(artist)
          .setSmallIcon(playing ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause)
